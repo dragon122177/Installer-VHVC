@@ -213,7 +213,7 @@ try
     using(var z=new PublicArchive(Path.Combine(root,"direct.zip")))Check(z.ReadBundleZip().Count==1,"direct bundle root");
     Zip("two-roots.zip",("A/44/44444444",unity),("B/55/55555555",unity));
     Reject(()=>{using var z=new PublicArchive(Path.Combine(root,"two-roots.zip"));z.ReadBundleZip();},"reject ambiguous roots");
-    var standard=new CollectionConfig{Name="Standard cards",Cosmetics=new(){new("standard-cards","normal-cards.zip","optional-on")},ReadmeText="My collection credits"};
+    var standard=new CollectionConfig{Name="Standard cards",Cosmetics=new(){new("standard-cards","normal-cards.zip","optional-on")},ReadmeText="My collection credits",IncludeImportedCardList=true};
     string standardOutput=Path.Combine(root,"standard.vcvh.zip");
     CollectionBuilder.Build(standard,root,standardOutput);
     using(var z=ZipFile.OpenRead(standardOutput))
@@ -231,6 +231,20 @@ try
     using(var z=ZipFile.OpenRead(noList))
     using(var reader=new StreamReader(z.GetEntry("README.txt")!.Open()))
         Check(reader.ReadToEnd()=="My collection credits","creator can omit imported names");
+    var defaults=new CollectionConfig{Name="Default thanks fixture",Cosmetics=new(){new("standard-cards","normal-cards.zip","optional-on")},PixivProfile="https://www.pixiv.net/en/users/123"};
+    string thanksOutput=Path.Combine(root,"thanks.vcvh.zip");
+    CollectionBuilder.Build(defaults,root,thanksOutput);
+    using(var z=ZipFile.OpenRead(thanksOutput))
+    {
+        using var reader=new StreamReader(z.GetEntry("README.txt")!.Open());
+        string thanks=reader.ReadToEnd();
+        Check(thanks.Contains(CreatorBranding.DefaultThanks)&&thanks.Contains(defaults.PixivProfile)&&!thanks.Contains("44444444"),"default short credits and optional profile, no imported codes");
+        using var manifestStream=z.GetEntry("manifest.json")!.Open();using var doc=JsonDocument.Parse(manifestStream);
+        Check(WizardDescription.Read(doc.RootElement).PixivProfile==defaults.PixivProfile,"validated profile available to finish wizard");
+    }
+    Check(CreatorBranding.FinishText("",null)==CreatorBranding.DefaultThanks,"empty message falls back to default");
+    Reject(()=>CreatorBranding.ValidatePixiv("https://www.pixiv.net.example.com/users/123"),"reject unrelated profile domain");
+    Reject(()=>CreatorBranding.ValidatePixiv("file:///tmp/test"),"reject non-HTTPS profile");
     string fixture=Path.Combine(root,"transaction-fixture");
     SafeInstallationEngine.InitializeFixture(fixture);
     string aTarget=Path.Combine(fixture,"assets","11","11111111");

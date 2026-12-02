@@ -2,7 +2,7 @@
 
 Collection packaging and deployment toolkit.
 
-**Development preview · v0.4.5**
+**Development preview · v0.4.6**
 
 ## Quick start
 
@@ -12,7 +12,7 @@ Clone the repository with Git and install the .NET 8 SDK.
 - Linux: run `sh start-vcvh.sh`.
 - Build a portable Creator: run `Build-VCVH.bat` (Windows).
 
-The Creator is a visual collection authoring tool with branding, configurable components, a wizard preview and standalone preview publishing. Preview builds do not perform installation.
+The Creator is a visual collection authoring tool with branding, configurable components, a wizard preview and standalone preview publishing. Preview builds do not perform installation. A reusable thank-you message and optional locally saved profile link are embedded in the finish screen; imported notes are excluded by default.
 
 ## Updating
 

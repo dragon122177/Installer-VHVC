@@ -49,6 +49,7 @@ public static class ComponentCatalog
 public sealed record WizardDescription(string Name,string Version,string Variant,string Region,
     ComponentChoice[] Components,string? CoverPath,string? ReadmePath,string[] Languages,string[] Platforms)
 {
+    public string? PixivProfile { get; init; }
     public static WizardDescription Read(JsonElement root)
     {
         var list=root.GetProperty("components").Deserialize<ComponentChoice[]>(PackageRules.Json)
@@ -62,6 +63,7 @@ public sealed record WizardDescription(string Name,string Version,string Variant
         return new(root.GetProperty("name").GetString()??"",root.GetProperty("version").GetString()??"",
             root.GetProperty("variant").GetString()??"",root.GetProperty("region").GetString()??"",list,PathFor("cover"),PathFor("readme"),
             root.GetProperty("languages").Deserialize<string[]>()??Array.Empty<string>(),
-            root.GetProperty("platforms").Deserialize<string[]>()??Array.Empty<string>());
+            root.GetProperty("platforms").Deserialize<string[]>()??Array.Empty<string>())
+        {PixivProfile=CreatorBranding.ValidatePixiv(root.TryGetProperty("pixivProfile",out var profile)?profile.GetString():null)};
     }
 }

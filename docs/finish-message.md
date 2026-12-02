@@ -1,0 +1,3 @@
+# Finish message v0.4.6
+
+The Creator includes a reusable short thank-you message, editable for each collection. A Pixiv user profile can be entered and saved locally using the explicit save button; no actual creator profile is hardcoded into this repository. The saved setting is reused at startup. Generated collections contain one README.txt with the message and optional profile link; legacy input notes are not included. Import of matching card names/codes is opt-in and not needed for bundle routing. The standalone preview shows the message on Finish and can open the validated profile only on a user click; no automatic networking. No live game writes.

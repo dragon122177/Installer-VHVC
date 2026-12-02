@@ -30,7 +30,7 @@ public sealed class CreatorWindow : Window
     private readonly TextBox version=new(){Text="1.0.0"};
     private readonly ComboBox variant=new(){ItemsSource=new[]{"SFW","NSFW"},SelectedIndex=0};
     private readonly ComboBox region=new(){ItemsSource=new[]{"universal","tcg","ocg"},SelectedIndex=0};
-    private readonly TextBox readme=new(){AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MinHeight=110,Watermark="Custom instructions, thanks, Pixiv and Nexus links"};
+    private readonly TextBox readme=new(){AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MinHeight=110,Text=CreatorBranding.DefaultThanks,Watermark="Optional custom thank-you message"};
     private readonly TextBlock status=new(){Text="Development preview — game installation locked.",TextWrapping=TextWrapping.Wrap};
     private readonly StackPanel preview=new(){Spacing=10};
     private readonly StackPanel editor=new(){Spacing=10};
@@ -39,7 +39,8 @@ public sealed class CreatorWindow : Window
     private string? cover,icon,checkout;
     private readonly TextBlock coverLabel=new(){Text="No cover selected"},iconLabel=new(){Text="No icon selected"};
     private readonly Dictionary<string,(TextBox Path,ComboBox Mode)> rows=new();
-    private readonly CheckBox importCardList=new(){Content="Include imported card names and codes in the single README",IsChecked=true};
+    private readonly TextBox pixiv=new(){Watermark="https://www.pixiv.net/en/users/…"};
+    private readonly CheckBox importCardList=new(){Content="Include card names and codes (optional)",IsChecked=false};
     private readonly CheckBox en=new(){Content="English",IsChecked=true},es=new(){Content="Español"},ja=new(){Content="日本語"};
     private readonly CheckBox win=new(){Content="Windows x64",IsChecked=true},linux=new(){Content="Linux / Steam Deck",IsChecked=true};
     private readonly Button check=new(){Content="Check GitHub"},update=new(){Content="⟳ Update from Git"},build=new(){Content="Generate collection package"},discover=new(){Content="Find Master Duel"};
@@ -48,7 +49,7 @@ public sealed class CreatorWindow : Window
     private readonly Button generatePreview=new(){Content="Generate preview executable (EXE / Linux)",IsEnabled=false};
     public CreatorWindow()
     {
-        Title="VCVH Installer Builder v0.4.5"; Width=1140; Height=800; MinWidth=800; MinHeight=550;
+        Title="VCVH Installer Builder v0.4.6"; Width=1140; Height=800; MinWidth=800; MinHeight=550;
         var main=new DockPanel{Margin=new Thickness(18)};
         var header=new DockPanel{Margin=new Thickness(0,0,0,12)};
         var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
@@ -101,7 +102,22 @@ public sealed class CreatorWindow : Window
             status.Text=$"{result.Length} bundles / {all.Length} objects: "+string.Join(", ",all.GroupBy(x=>x.ClassName).Select(x=>$"{x.Key}: {x.Count()}"))+". No files installed.";
         });
         editor.Children.Add(new Expander{Header="Advanced diagnostics",Content=diagnostics,IsExpanded=false});
-        Section("README / credits");editor.Children.Add(readme);editor.Children.Add(importCardList);
+        Section("Finish message / credits");
+        editor.Children.Add(new TextBlock{Text="One short message is included in every collection. Original ZIP notes are excluded.",TextWrapping=TextWrapping.Wrap});
+        editor.Children.Add(readme);
+        editor.Children.Add(Field("Pixiv profile (saved locally)",pixiv));
+        var saveProfile=new Button{Content="Save profile for future collections"};
+        saveProfile.Click+=async (_,_)=>await Work(()=>
+        {
+            CreatorBranding.SaveProfile(pixiv.Text);
+            status.Text="Pixiv profile saved locally.";return Task.CompletedTask;
+        });
+        editor.Children.Add(saveProfile);
+        var resetThanks=new Button{Content="Restore default thank-you message"};
+        resetThanks.Click+=(_,_)=>readme.Text=CreatorBranding.DefaultThanks;
+        editor.Children.Add(resetThanks);editor.Children.Add(importCardList);
+        try{pixiv.Text=CreatorBranding.LoadProfile();}catch(Exception ex){status.Text="Profile setting could not be read: "+ex.Message;}
+        pixiv.TextChanged+=(_,_)=>Refresh();
         Section("Languages (package metadata)");editor.Children.Add(en);editor.Children.Add(es);editor.Children.Add(ja);
         Section("Target platforms (package metadata)");editor.Children.Add(win);editor.Children.Add(linux);
         editor.Children.Add(discover);
@@ -176,7 +192,7 @@ public sealed class CreatorWindow : Window
             var draft=System.Text.Json.JsonSerializer.Deserialize<CreatorDraft>(File.ReadAllText(path),PackageRules.Json)
                 ??throw new InvalidDataException("Missing update draft.");
             var cfg=draft.Configuration;
-            name.Text=cfg.Name;version.Text=cfg.Version;variant.SelectedItem=cfg.Variant;region.SelectedItem=cfg.Region;readme.Text=cfg.ReadmeText;importCardList.IsChecked=cfg.IncludeImportedCardList;
+            name.Text=cfg.Name;version.Text=cfg.Version;variant.SelectedItem=cfg.Variant;region.SelectedItem=cfg.Region;readme.Text=cfg.ReadmeText??CreatorBranding.DefaultThanks;pixiv.Text=cfg.PixivProfile??pixiv.Text;importCardList.IsChecked=cfg.IncludeImportedCardList;
             foreach(var row in rows.Values)row.Path.Text="";
             void SetRow(string id,string? source,string mode)
             {
@@ -257,7 +273,7 @@ public sealed class CreatorWindow : Window
         return new CollectionConfig{Name=name.Text??"",Version=version.Text??"",Variant=(string)variant.SelectedItem!,Region=(string)region.SelectedItem!,
             Overframes=cards?.Source,CardsMode=cards?.Mode??"required",Animations=anim?.Source,AnimationsOptional=anim?.Mode!="required",
             InstallAnimationsByDefault=anim?.Mode!="optional-off",Cosmetics=inputs.Where(x=>x.Id is not ("cards" or "animations")).ToList(),
-            Cover=cover,Icon=icon,ReadmeText=readme.Text,IncludeImportedCardList=importCardList.IsChecked==true,Languages=new[]{(en,"en"),(es,"es"),(ja,"ja")}.Where(x=>x.Item1.IsChecked==true).Select(x=>x.Item2).ToArray(),
+            Cover=cover,Icon=icon,ReadmeText=readme.Text,IncludeImportedCardList=importCardList.IsChecked==true,PixivProfile=CreatorBranding.ValidatePixiv(pixiv.Text),Languages=new[]{(en,"en"),(es,"es"),(ja,"ja")}.Where(x=>x.Item1.IsChecked==true).Select(x=>x.Item2).ToArray(),
             Platforms=new[]{(win,"win-x64"),(linux,"linux-x64")}.Where(x=>x.Item1.IsChecked==true).Select(x=>x.Item2).ToArray()};
     }
     private void Refresh()
@@ -276,11 +292,11 @@ public sealed class CreatorWindow : Window
                 preview.Children.Add(new CheckBox{Content=choice.Label+(choice.Mode=="required"?" (required)":""),IsChecked=choice.Mode!="optional-off",IsEnabled=choice.Mode!="required"});
             preview.Children.Add(new TextBlock{Text="Game location → Review → Install → Finish",TextWrapping=TextWrapping.Wrap});
         }
-        if(!string.IsNullOrWhiteSpace(readme.Text))
-        {
-            preview.Children.Add(new TextBlock{Text="Finish / README",FontWeight=FontWeight.Bold});
-            preview.Children.Add(new TextBlock{Text=readme.Text,TextWrapping=TextWrapping.Wrap});
-        }
+        preview.Children.Add(new TextBlock{Text="Finish / Thank you",FontWeight=FontWeight.Bold});
+        string finish;
+        try{finish=CreatorBranding.FinishText(readme.Text,pixiv.Text);}
+        catch(InvalidDataException){finish=CreatorBranding.FinishText(readme.Text,null)+"\n\nInvalid Pixiv URL — fix before building.";}
+        preview.Children.Add(new TextBlock{Text=finish,TextWrapping=TextWrapping.Wrap});
         preview.Children.Add(new TextBlock{Text="Preview only. Standalone preview executable generation uses the current collection settings; live installation is disabled.",TextWrapping=TextWrapping.Wrap});
         if(!busy){build.IsEnabled=choices.Length>0;generatePreview.IsEnabled=choices.Length>0;}
     }

@@ -107,8 +107,19 @@ public sealed class WizardWindow : Window
                 foreach(var item in data.Components.Where(x=>selected.Contains(x.Id)))Add(item.Label);
                 Add("Game location, conflict analysis and installation are disabled in this preview.");break;
             case "Finish":
-                Add("Thank you for supporting VCVH!",22);Add("Preview complete. No files were installed.");
-                if(!string.IsNullOrWhiteSpace(notes))Add(notes!);break;
+                Add("Preview complete. No files were installed.");
+                Add(notes??CreatorBranding.DefaultThanks);
+                if(data.PixivProfile is string profile)
+                {
+                    var visit=new Button{Content="Visit VCVH on Pixiv"};
+                    visit.Click+=(_,_) =>
+                    {
+                        try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(profile){UseShellExecute=true});}
+                        catch(Exception){Add("Could not open browser. You can copy the profile URL from the message.");}
+                    };
+                    panel.Children.Add(visit);
+                }
+                break;
         }
         back.IsEnabled=index>0;next.IsEnabled=steps[index]!="Select components"||selected.Count>0;
         next.Content=index==steps.Length-1?"Finish":"Next";

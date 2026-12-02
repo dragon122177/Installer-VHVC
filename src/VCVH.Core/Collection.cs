@@ -20,7 +20,8 @@ public sealed class CollectionConfig
     public string? Icon { get; set; }
     public string? Readme { get; set; }
     public string? ReadmeText { get; set; }
-    public bool IncludeImportedCardList { get; set; } = true;
+    public bool IncludeImportedCardList { get; set; }
+    public string? PixivProfile { get; set; }
     public string CardsMode { get; set; } = "required";
     public List<ComponentInput> Cosmetics { get; set; } = new();
     public string[] Languages { get; set; } = new[]{"en"};
@@ -344,34 +345,31 @@ public static class CollectionBuilder
                 PackageRules.Require(components.Count>0,"No component payloads.");
                 var cover = AddOptional(zip, config.Cover, "branding/cover", new[]{".png",".jpg",".jpeg"}, 16*1024*1024, Resolve);
                 var icon = AddOptional(zip, config.Icon, "branding/icon", new[]{".png",".ico"}, 4*1024*1024, Resolve);
-                PayloadFile? readme=null;
                 PackageRules.Require(config.ReadmeText is null||config.Readme is null,"Choose a README file or text, not both.");
-                if(importedNames.Count==0&&config.ReadmeText is null)
-                    readme=AddOptional(zip,config.Readme,"README",new[]{".txt",".md"},1024*1024,Resolve);
-                else
+                string? pixivProfile=CreatorBranding.ValidatePixiv(config.PixivProfile);
+                string? notes=config.ReadmeText;
+                if(config.Readme is not null)
                 {
-                    string notes=config.ReadmeText??"";
-                    if(config.Readme is not null)
-                    {
-                        string file=Resolve(config.Readme);
-                        PackageRules.Require(new[]{".txt",".md"}.Contains(Path.GetExtension(file).ToLowerInvariant())&&new FileInfo(file).Length<=1024*1024,"Invalid README file.");
-                        notes=File.ReadAllText(file);
-                    }
-                    if(importedNames.Count>0)
-                        notes=notes.TrimEnd()+(string.IsNullOrWhiteSpace(notes)?"":"\n\n")+"Standard Card Artwork — included cards\n"+
-                            string.Join("\n",importedNames.Select(x=>x.Key+" "+x.Value))+"\n";
-                    byte[] bytes=System.Text.Encoding.UTF8.GetBytes(notes);
-                    PackageRules.Require(bytes.Length<=1024*1024,"README too large.");
-                    if(bytes.Length>0){using var text=new MemoryStream(bytes);readme=Copy(zip,"README.txt",text,bytes.Length);}
+                    string file=Resolve(config.Readme);
+                    PackageRules.Require(new[]{".txt",".md"}.Contains(Path.GetExtension(file).ToLowerInvariant())&&new FileInfo(file).Length<=1024*1024,"Invalid README file.");
+                    notes=File.ReadAllText(file);
                 }
+                notes=CreatorBranding.FinishText(notes,pixivProfile);
+                if(importedNames.Count>0)
+                    notes+="\n\nStandard Card Artwork — included cards\n"+
+                        string.Join("\n",importedNames.Select(x=>x.Key+" "+x.Value))+"\n";
+                byte[] bytes=System.Text.Encoding.UTF8.GetBytes(notes);
+                PackageRules.Require(bytes.Length<=1024*1024,"README too large.");
+                using var text=new MemoryStream(bytes);
+                var readme=Copy(zip,"README.txt",text,bytes.Length);
                 var manifest = new
                 {
-                    formatVersion = 2, builderVersion = "0.4.5", author = "VCVH",
+                    formatVersion = 2, builderVersion = "0.4.6", author = "VCVH",
                     config.Name, config.Version, config.Variant, config.Region,
                     animationsOptional = assets.Count > 0 && config.AnimationsOptional,
                     installAnimationsByDefault = assets.Count > 0 &&
                         (!config.AnimationsOptional || config.InstallAnimationsByDefault),
-                    cards = packagedCards, animations = packagedAnimations, cosmetics=cosmeticAssets, components, config.Languages, config.Platforms, cover, icon, readme
+                    cards = packagedCards, animations = packagedAnimations, cosmetics=cosmeticAssets, components, config.Languages, config.Platforms, cover, icon, readme, pixivProfile
                 };
                 using var manifestStream = zip.CreateEntry("manifest.json").Open();
                 JsonSerializer.Serialize(manifestStream, manifest, PackageRules.Json);
