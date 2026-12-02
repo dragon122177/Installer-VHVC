@@ -36,8 +36,8 @@ try
     "IHDR"u8.CopyTo(png.AsSpan(12,4));
     BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(16,4),704);
     BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(20,4),1024);
-    var manifest = """{"formatVersion":1,"cards":[{"cardId":100,"name":"Synthetic card","bundle":"12345678","artId":100,"appliedPng":"cards/100/applied.png"}]}""";
-    Zip("cards.overframes", ("manifest.json",System.Text.Encoding.UTF8.GetBytes(manifest)), ("cards/100/applied.png",png),("README.txt","old readme"u8.ToArray()));
+    var manifest = """{"formatVersion":1,"cards":[{"cardId":100,"name":"Synthetic card","bundle":"12345678","artId":100,"overframeBaseId":100,"appliedPng":"cards/100/applied.png","hasEditLayer":true,"editLayer":{"subjectPng":"cards/100/subject.png","subjectMaskPng":"cards/100/subject-mask.png","backgroundPng":"cards/100/background.png"}}]}""";
+    Zip("cards.overframes", ("manifest.json",System.Text.Encoding.UTF8.GetBytes(manifest)), ("cards/100/applied.png",png),("cards/100/subject.png",new byte[]{1}),("cards/100/subject-mask.png",new byte[]{2}),("cards/100/background.png",new byte[]{3}),("README.txt","old readme"u8.ToArray()));
     Zip("animations.zip", ("0000/ab/abcdef12",new byte[]{1,2,3}), ("README.txt","old readme"u8.ToArray()));
     Zip("traversal.zip", ("../bad",new byte[]{1}));
     Reject(() => { using var a = new PublicArchive(Path.Combine(root,"traversal.zip")); }, "reject traversal");
@@ -62,6 +62,8 @@ try
         using var doc = JsonDocument.Parse(m);
         Check(!doc.RootElement.GetProperty("installAnimationsByDefault").GetBoolean(), "optional animation default retained");
         Check(zip.Entries.Count == 4, "only final assets, custom README and manifest");
+        Check(!zip.Entries.Any(e => e.FullName.Contains("subject") || e.FullName.Contains("background")), "exclude editable layers");
+        Check(doc.RootElement.GetProperty("cards")[0].GetProperty("overframeBaseId").GetInt32() == 100, "preserve base art id");
         using var art = zip.GetEntry("overframes/100.png")!.Open();
         Check(SHA256.HashData(art).SequenceEqual(SHA256.HashData(png)), "PNG bytes unchanged");
         var declared = doc.RootElement.GetProperty("cards")[0].GetProperty("image").GetProperty("sha256").GetString();
