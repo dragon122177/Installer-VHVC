@@ -26,9 +26,9 @@ public static class CreatorUpdate
         string artifactRoot=Path.Combine(checkout,"artifacts","creator-updates");
         Directory.CreateDirectory(artifactRoot);
         using var updateLock=new FileStream(Path.Combine(artifactRoot,"update.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
-        progress?.Report("Fetching and fast-forwarding source from the official repository…");
-        await GitUpdater.UpdateAsync(checkout);
-        string sha=await GitUpdater.ValidateCheckout(checkout,CancellationToken.None);
+        progress?.Report("Fetching candidate without changing the current checkout…");
+        var candidate=await GitUpdater.FetchCandidateAsync(checkout,CancellationToken.None);
+        string sha=candidate.Target;
         string id=sha[..12]+"-"+Guid.NewGuid().ToString("N")[..8];
         string scratch=Path.Combine(Path.GetTempPath(),"vcvh-update-"+Guid.NewGuid().ToString("N"));
         string output=Path.Combine(artifactRoot,id);
@@ -47,6 +47,8 @@ public static class CreatorUpdate
                 "-p:PublishSingleFile=true","-p:IncludeNativeLibrariesForSelfExtract=true","-p:PublishTrimmed=false","-o",output);
             string exe=Path.Combine(output,"VCVH.Creator"+(rid=="win-x64"?".exe":""));
             PackageRules.Require(File.Exists(exe),"Expected Creator executable missing.");
+            progress?.Report("Build passed. Advancing the clean source checkout…");
+            await GitUpdater.AdvanceAsync(checkout,candidate.Local,candidate.Target,CancellationToken.None);
             File.WriteAllText(Path.Combine(output,"vcvh-source-commit.txt"),sha);
             return new(sha,exe,log);
         }
@@ -62,6 +64,23 @@ public static class CreatorUpdate
                 catch(Exception ex){File.AppendAllText(log,"\nTemporary worktree cleanup failed: "+ex.Message+"\n");}
             }
         }
+    }
+
+    public static bool ValidBuildId(string id) =>
+        System.Text.RegularExpressions.Regex.IsMatch(id,@"\A[0-9a-f]{12}-[0-9a-f]{8}\z");
+    private static void MarkActive(string checkout,string executable)
+    {
+        string id=Path.GetFileName(Path.GetDirectoryName(executable)!);
+        PackageRules.Require(ValidBuildId(id),"Unexpected update build ID.");
+        string root=Path.Combine(checkout,"artifacts","creator-updates");
+        string pointer=Path.Combine(root,"active.txt");
+        string temp=Path.Combine(root,"active-"+Guid.NewGuid().ToString("N")+".tmp");
+        try
+        {
+            File.WriteAllText(temp,id+"\n",new System.Text.UTF8Encoding(false));
+            File.Move(temp,pointer,true);
+        }
+        finally{if(File.Exists(temp))File.Delete(temp);}
     }
 
     private static async Task Dotnet(string directory,string log,params string[] args)
@@ -100,6 +119,7 @@ public static class CreatorUpdate
                 // Give the child a short interval to finish startup before closing the old window.
                 await Task.Delay(350);
                 if(child.HasExited)throw new InvalidOperationException("New application exited during startup.");
+                MarkActive(checkout,build.Executable);
                 try{File.Delete(ready);File.Delete(resume);}catch(IOException){}
                 return;
             }

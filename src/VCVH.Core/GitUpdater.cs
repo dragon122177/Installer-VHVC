@@ -40,21 +40,30 @@ public static class GitUpdater
 
     public static async Task<string> UpdateAsync(string checkout, CancellationToken cancellation = default)
     {
-        string local = await ValidateCheckout(checkout,cancellation);
+        var candidate=await FetchCandidateAsync(checkout,cancellation);
+        await AdvanceAsync(checkout,candidate.Local,candidate.Target,cancellation);
+        return "Source updated to "+candidate.Target[..12]+". No new code was executed.";
+    }
+
+    internal static async Task<(string Local,string Target)> FetchCandidateAsync(string checkout,CancellationToken cancellation)
+    {
+        string local=await ValidateCheckout(checkout,cancellation);
         await RequireClean(checkout,cancellation);
-        // Fetch only this explicit public repository, never a URL from the UI.
         await Run(checkout,cancellation,"fetch","--no-tags","--no-recurse-submodules",Repository,"refs/heads/main");
-        string target = (await Run(checkout,cancellation,"rev-parse","--verify","FETCH_HEAD^{commit}")).Trim();
-        if (!IsCommit(target)) throw new InvalidDataException("Invalid fetched commit.");
-        if (target == local) return "Source checkout is already up to date.";
-        // Non-ancestor fails; no reset, rebase, stash or force.
+        string target=(await Run(checkout,cancellation,"rev-parse","--verify","FETCH_HEAD^{commit}")).Trim();
+        if(!IsCommit(target))throw new InvalidDataException("Invalid fetched commit.");
         await Run(checkout,cancellation,"merge-base","--is-ancestor",local,target);
-        if (await ValidateCheckout(checkout,cancellation) != local)
+        return (local,target);
+    }
+
+    internal static async Task AdvanceAsync(string checkout,string local,string target,CancellationToken cancellation)
+    {
+        if(!IsCommit(local)||!IsCommit(target))throw new InvalidDataException("Invalid update commit.");
+        if(await ValidateCheckout(checkout,cancellation)!=local)
             throw new InvalidOperationException("Checkout changed during update.");
         await RequireClean(checkout,cancellation);
-        // Do not overwrite ignored collections or configurations on a fast-forward.
-        await Run(checkout,cancellation,"merge","--ff-only","--no-overwrite-ignore",target);
-        return "Source updated to " + target[..12] + ". Close the Builder and rebuild/relaunch it. No new code was executed.";
+        await Run(checkout,cancellation,"merge-base","--is-ancestor",local,target);
+        if(local!=target)await Run(checkout,cancellation,"merge","--ff-only","--no-overwrite-ignore",target);
     }
 
     internal static async Task<string> ValidateCheckout(string checkout, CancellationToken cancellation)

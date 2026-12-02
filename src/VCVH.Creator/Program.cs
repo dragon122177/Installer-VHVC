@@ -42,12 +42,12 @@ public sealed class CreatorWindow : Window
     private readonly CheckBox en=new(){Content="English",IsChecked=true},es=new(){Content="Español"},ja=new(){Content="日本語"};
     private readonly CheckBox win=new(){Content="Windows x64",IsChecked=true},linux=new(){Content="Linux / Steam Deck",IsChecked=true};
     private readonly Button check=new(){Content="Check GitHub"},update=new(){Content="⟳ Update from Git"},build=new(){Content="Generate collection package"},discover=new(){Content="Find Master Duel"};
-    private bool busy;
+    private bool busy,allowClose;
     private string? lastPackage;
     private readonly Button generatePreview=new(){Content="Generate preview executable (EXE / Linux)",IsEnabled=false};
     public CreatorWindow()
     {
-        Title="VCVH Installer Builder v0.4.1"; Width=1140; Height=800; MinWidth=800; MinHeight=550;
+        Title="VCVH Installer Builder v0.4.2"; Width=1140; Height=800; MinWidth=800; MinHeight=550;
         var main=new DockPanel{Margin=new Thickness(18)};
         var header=new DockPanel{Margin=new Thickness(0,0,0,12)};
         var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
@@ -99,7 +99,7 @@ public sealed class CreatorWindow : Window
             var progress=new Progress<string>(message=>status.Text=message);
             var built=await CreatorUpdate.BuildLatestAsync(checkout,progress);
             await CreatorUpdate.RelaunchAsync(built,checkout,draft,progress);
-            Close();
+            allowClose=true;Close();
         });
         discover.Click+=async (_,_)=>await Work(async ()=>
         {
@@ -122,14 +122,24 @@ public sealed class CreatorWindow : Window
         });
         generatePreview.Click+=async (_,_)=>await Work(async ()=>
         {
-            if(lastPackage==null)return;
+            var cfg=Config();
+            if(!Inputs().Any())throw new InvalidDataException("Select at least one component.");
             var folders=await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions{Title="Choose preview build output folder",AllowMultiple=false});
             string? path=folders.FirstOrDefault()?.TryGetLocalPath();
             if(path==null){status.Text="Cancelled.";return;}
             status.Text="Building standalone development preview. No game writes.";
-            var outputs=await PreviewPublisher.PublishAsync(lastPackage,path);
-            status.Text="Preview builds:\n"+string.Join("\n",outputs);
+            string scratch=Path.Combine(Path.GetTempPath(),"vcvh-collection-"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(scratch);
+            try
+            {
+                string fresh=Path.Combine(scratch,"collection.vcvh.zip");
+                await Task.Run(()=>CollectionBuilder.Build(cfg,Environment.CurrentDirectory,fresh));
+                var outputs=await PreviewPublisher.PublishAsync(fresh,path);
+                status.Text="Preview builds:\n"+string.Join("\n",outputs);
+            }
+            finally{Directory.Delete(scratch,true);}
         });
+        Closing+=(_,e)=>{if(busy&&!allowClose){e.Cancel=true;status.Text="Operation in progress. Please let it finish.";}};
         Closed+=(_,_)=>coverBitmap?.Dispose();Refresh();
         Opened+=(_,_)=>ResumeUpdate();
         ToolTip.SetTip(update,"Fetch official source, run tests, build and restart. Your current draft is restored.");
@@ -240,8 +250,8 @@ public sealed class CreatorWindow : Window
             preview.Children.Add(new TextBlock{Text="Finish / README",FontWeight=FontWeight.Bold});
             preview.Children.Add(new TextBlock{Text=readme.Text,TextWrapping=TextWrapping.Wrap});
         }
-        preview.Children.Add(new TextBlock{Text="Preview only. Standalone preview executable generation is available after packaging; live installation is disabled.",TextWrapping=TextWrapping.Wrap});
-        if(!busy){build.IsEnabled=choices.Length>0;generatePreview.IsEnabled=lastPackage!=null;}
+        preview.Children.Add(new TextBlock{Text="Preview only. Standalone preview executable generation uses the current collection settings; live installation is disabled.",TextWrapping=TextWrapping.Wrap});
+        if(!busy){build.IsEnabled=choices.Length>0;generatePreview.IsEnabled=choices.Length>0;}
     }
     private async Task Work(Func<Task> action)
     {
