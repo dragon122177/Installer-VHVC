@@ -20,3 +20,14 @@ jobs:
       - run: dotnet build src/VCVH.Builder --configuration Release
       - run: dotnet build src/VCVH.Creator --configuration Release
       - run: dotnet run --project tests/VCVH.Tests --configuration Release
+
+      - name: Publish portable Creator
+        shell: bash
+        run: |
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then rid=win-x64; else rid=linux-x64; fi
+          dotnet publish src/VCVH.Creator -c Release -r "$rid" --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishTrimmed=false -o "artifacts/creator-$rid"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VCVH-Creator-${{ matrix.os }}
+          path: artifacts/creator-*/
+          if-no-files-found: error

@@ -280,7 +280,7 @@ public static class CollectionBuilder
                 var readme = AddOptional(zip, config.Readme, "README", new[]{".txt",".md"}, 1024*1024, Resolve);
                 var manifest = new
                 {
-                    formatVersion = 1, builderVersion = "0.2.1", author = "VCVH",
+                    formatVersion = 1, builderVersion = "0.3.0", author = "VCVH",
                     config.Name, config.Version, config.Variant, config.Region,
                     animationsOptional = assets.Count > 0 && cards.Count > 0 && config.AnimationsOptional,
                     installAnimationsByDefault = assets.Count > 0 &&

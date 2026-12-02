@@ -25,7 +25,7 @@ public sealed class CreatorApp : Application
 }
 public sealed class CreatorWindow : Window
 {
-    private readonly TextBlock status = new() { Text = "Ready. No game writes enabled.", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+    private readonly TextBlock status = new() { Text = "Ready. Transaction engine in fixture-only mode; live installation locked.", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly TextBox config = new() { Watermark = "Path to collection.json" };
     private readonly TextBox output = new() { Watermark = "Path to output.vcvh.zip" };
     private readonly Button check = new() { Content = "⟳ Check GitHub" };
@@ -36,7 +36,7 @@ public sealed class CreatorWindow : Window
     private bool busy;
     public CreatorWindow()
     {
-        Title = "VCVH Installer Builder v0.2.1";
+        Title = "VCVH Installer Builder v0.3.0";
         Width = 760; Height = 520; MinWidth = 540; MinHeight = 400;
         var root = new StackPanel { Margin = new Thickness(24), Spacing = 14 };
         var header = new DockPanel { LastChildFill = true };

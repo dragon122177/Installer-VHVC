@@ -130,6 +130,43 @@ try
     File.WriteAllText(configPath,JsonSerializer.Serialize(config,PackageRules.Json));
     Reject(() => CollectionBuilder.Build(configPath,Path.Combine(root,"blocked.zip")),"reject overlapping asset IDs");
     Check(!File.Exists(Path.Combine(root,"blocked.zip")), "no partial output");
+    string fixture=Path.Combine(root,"transaction-fixture");
+    SafeInstallationEngine.InitializeFixture(fixture);
+    string aTarget=Path.Combine(fixture,"assets","11","11111111");
+    string bTarget=Path.Combine(fixture,"assets","22","22222222");
+    Directory.CreateDirectory(Path.GetDirectoryName(aTarget)!);
+    byte[] oldA="original"u8.ToArray();
+    byte[] newA="replacement"u8.ToArray();
+    byte[] newB="new asset"u8.ToArray();
+    File.WriteAllBytes(aTarget,oldA);
+    string aSource=Path.Combine(root,"new-a");
+    string bSource=Path.Combine(root,"new-b");
+    File.WriteAllBytes(aSource,newA); File.WriteAllBytes(bSource,newB);
+    string H(byte[] bytes)=>Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+    var operations=new PreparedAsset[]{
+        new("11111111",aSource,H(oldA),H(newA)),
+        new("22222222",bSource,null,H(newB))
+    };
+    bool failed=false;
+    try { SafeInstallationEngine.ApplyFixture(fixture,operations,n=>{if(n==1) throw new IOException("Synthetic failure");}); }
+    catch(InvalidOperationException) { failed=true; }
+    Check(failed && File.ReadAllBytes(aTarget).SequenceEqual(oldA) && !File.Exists(bTarget),"rollback restores original after injected failure");
+    var committed=SafeInstallationEngine.ApplyFixture(fixture,operations);
+    Check(committed.State=="Committed" && File.ReadAllBytes(aTarget).SequenceEqual(newA) &&
+        File.ReadAllBytes(bTarget).SequenceEqual(newB),"transaction verifies installed bytes");
+    File.WriteAllText(aTarget,"later external edit");
+    var recovered=SafeInstallationEngine.RecoverFixture(fixture,committed.Id);
+    Check(recovered.State=="RecoveryRequired" && recovered.Conflicts.Length==1 &&
+        File.ReadAllText(aTarget)=="later external edit" && !File.Exists(bTarget),"conditional undo preserves later edits");
+    File.WriteAllBytes(aTarget,newA);
+    Check(SafeInstallationEngine.RecoverFixture(fixture,committed.Id).State=="RolledBack" &&
+        File.ReadAllBytes(aTarget).SequenceEqual(oldA),"recovery can be retried");
+    Reject(()=>SafeInstallationEngine.ApplyFixture(fixture,new[]{operations[0] with {ExpectedOldHash=null}}),"reject stale preflight");
+    Reject(()=>SafeInstallationEngine.ApplyFixture(player,operations),"refuse live-like game directory");
+    var gate=RegistrationMerge.Additive(new OverframeRegistration[]{new(10,10),new(20,20)},
+        new OverframeRegistration[]{new(20,20),new(30,30)});
+    Check(gate.Select(x=>x.ArtId).SequenceEqual(new[]{10,20,30}),"additive logical gate merge retains unrelated rows");
+    Reject(()=>RegistrationMerge.Additive(gate,new OverframeRegistration[]{new(20,99)}),"reject conflicting base art registration");
     Console.WriteLine($"{passed} checks passed.");
     return 0;
 }

@@ -2,7 +2,7 @@
 
 Independent collection packaging and installation project for VCVH mods for Yu-Gi-Oh! Master Duel.
 
-**Status: v0.2.1 Creator preview and Git updater — not a game installer yet.** The current milestone is deliberately read-only with respect to the game.
+**Status: v0.3.0 Safe Installation Engine foundation — not a game installer yet.** The current milestone is deliberately read-only with respect to the game.
 
 ## Product architecture
 
@@ -11,6 +11,14 @@ Independent collection packaging and installation project for VCVH mods for Yu-G
 - **Shared core:** archive validation, content manifest, game-path discovery, preflight, transactional writes, backups and independent receipts.
 
 The current implementation is a .NET 8 command-line package builder, archive validator, Steam discovery and read-only preflight tool. A preliminary Avalonia Creator window now provides JSON-based packaging, game discovery, and explicit Git check/update controls. Full graphical collection authoring and installer executable generation remain future milestones. No artwork, third-party editor code, databases or game assets are included in this repository. The project is not affiliated with Konami or AmidoriA.
+
+## Windows quick start
+
+Double-click [Start-VCVH.bat](Start-VCVH.bat) in a cloned or downloaded source checkout (.NET 8 SDK required).
+[Build-VCVH.bat](Build-VCVH.bat) runs the checks and publishes a self-contained Windows x64 Creator executable to artifacts/creator-win-x64/VCVH.Creator.exe. Linux source launcher: sh start-vcvh.sh.
+The CI workflow publishes Windows/Linux Creator artifacts only after builds and tests succeed. Check [Actions](https://github.com/dragon122177/Installer-VHVC/actions) for actual results. No compiled executable is committed.
+
+The transaction engine is enabled only in newly created synthetic test workspaces. It stages files and verifies hashes, backs up prior bytes, journals changes, conditionally rolls back and refuses conflicting later edits. A logical additive registration merge is available, but it is not a game binary codec. Live game writes remain blocked until the UnityFS and registration adapters are validated. See [safe engine notes](docs/safe-installation.md).
 
 ## Development
 
