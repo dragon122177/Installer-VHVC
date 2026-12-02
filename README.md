@@ -2,7 +2,7 @@
 
 Independent collection packaging and installation project for VCVH mods for Yu-Gi-Oh! Master Duel.
 
-**Status: v0.1.0 development foundation — not a game installer yet.** The current milestone is deliberately read-only with respect to the game.
+**Status: v0.2.0 read-only preflight — not a game installer yet.** The current milestone is deliberately read-only with respect to the game.
 
 ## Product architecture
 
@@ -10,7 +10,7 @@ Independent collection packaging and installation project for VCVH mods for Yu-G
 - **Collection Installer:** a disposable, offline wizard (Next / Next / Install / Finish), not a mod editor or a resident manager. Windows x64 and Linux x64 / Steam Deck are target platforms; platform support is not yet verified.
 - **Shared core:** archive validation, content manifest, game-path discovery, preflight, transactional writes, backups and independent receipts.
 
-The first implementation is a .NET 8 command-line package builder and archive validator. GUI and executable generation are future milestones. No artwork, third-party editor code, databases or game assets are included in this repository. The project is not affiliated with Konami or AmidoriA.
+The current implementation is a .NET 8 command-line package builder, archive validator, Steam discovery and read-only preflight tool. GUI and executable generation are future milestones. No artwork, third-party editor code, databases or game assets are included in this repository. The project is not affiliated with Konami or AmidoriA.
 
 ## Development
 
@@ -21,6 +21,11 @@ Requires the .NET 8 SDK. From the repository root:
     dotnet run --project src/VCVH.Builder -- inspect overframes ./collection.overframes
     dotnet run --project src/VCVH.Builder -- inspect animations ./animations.zip
     dotnet run --project src/VCVH.Builder -- build ./collection.json ./collection.vcvh.zip
+
+    dotnet run --project src/VCVH.Builder -- discover
+    dotnet run --project src/VCVH.Builder -- preflight ./collection.vcvh.zip "<LocalData player folder>"
+    
+Preflight checks payload hashes (including unchecked animations), reports destination availability and identical animation bytes, and refuses to claim install readiness. Discovery targets standard Steam paths and secondary libraries via appmanifest 1449850. Multiple profiles are listed, never selected automatically. No live game writes are implemented. Existing different bytes are not proof of a mod.
 
 See [configuration example](examples/collection.json) and [design and release gates](docs/architecture.md).
 

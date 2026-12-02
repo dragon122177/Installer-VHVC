@@ -87,6 +87,39 @@ try
         var declared = doc.RootElement.GetProperty("cards")[0].GetProperty("image").GetProperty("sha256").GetString();
         Check(declared == Convert.ToHexString(SHA256.HashData(png)).ToLowerInvariant(), "payload hash matches");
     }
+    string steam = Path.Combine(root, "Steam");
+    string second = Path.Combine(root, "Second Library");
+    Directory.CreateDirectory(Path.Combine(steam,"steamapps"));
+    Directory.CreateDirectory(Path.Combine(second,"steamapps"));
+    File.WriteAllText(Path.Combine(steam,"steamapps","libraryfolders.vdf"),
+        "\"libraryfolders\" { \"1\" { \"path\" \"" + second.Replace("\\","\\\\") + "\" } }");
+    File.WriteAllText(Path.Combine(second,"steamapps","appmanifest_1449850.acf"),
+        "\"AppState\" { \"installdir\" \"Fixture Duel\" }");
+    string install = Path.Combine(second,"steamapps","common","Fixture Duel");
+    string player = Path.Combine(install,"LocalData","fixture-player");
+    Directory.CreateDirectory(Path.Combine(install,"masterduel_Data"));
+    File.WriteAllText(Path.Combine(install,"masterduel_Data","data.unity3d"),"fixture");
+    Directory.CreateDirectory(Path.Combine(player,"0000","ab"));
+    Directory.CreateDirectory(Path.Combine(install,"LocalData","00000000","0000"));
+    var profiles = GameDiscovery.Discover(new[]{steam});
+    Check(profiles.Count == 1 && profiles[0].PlayerRoot == player, "discover secondary Steam library and ignore default profile");
+    Reject(() => GameDiscovery.ValidateProfile(Path.Combine(player,"0000")), "reject wrong player path");
+    string existingAnimation = Path.Combine(player,"0000","ab","abcdef12");
+    File.WriteAllBytes(existingAnimation,unity);
+    var plan = Preflight.Inspect(output,player);
+    Check(!plan.CanInstall && !plan.AnimationsSelected && plan.Items.Length == 1, "read-only plan respects optional animation default");
+    var fullPlan = Preflight.Inspect(output,player,true);
+    Check(fullPlan.Items.Length == 2 && fullPlan.Items.Any(i => i.Status == "identical"), "identify identical installed animation");
+    Check(File.ReadAllBytes(existingAnimation).SequenceEqual(unity), "preflight does not modify game fixture");
+    var tampered = Path.Combine(root,"tampered.zip");
+    File.Copy(output,tampered);
+    using (var modified = ZipFile.Open(tampered,ZipArchiveMode.Update))
+    {
+        modified.GetEntry("animations/ab/abcdef12")!.Delete();
+        using var altered = modified.CreateEntry("animations/ab/abcdef12").Open();
+        altered.Write(new byte[unity.Length]);
+    }
+    Reject(() => Preflight.Inspect(tampered,player,false),"reject tampering even in unchecked animation component");
     Reject(() => CollectionBuilder.Build(configPath,output),"no overwrite");
     Zip("overlap.zip",("0000/12/12345678",unity));
     config.Animations="overlap.zip";
