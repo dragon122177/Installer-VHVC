@@ -117,7 +117,7 @@ try
     Reject(() => { using var a = new PublicArchive(Path.Combine(root,"traversal.zip")); }, "reject traversal");
     Zip("duplicate.zip", ("0000/ab/abcdef12",new byte[]{1}), ("0000/AB/ABCDEF12",new byte[]{2}));
     Reject(() => { using var a = new PublicArchive(Path.Combine(root,"duplicate.zip")); }, "reject case-insensitive duplicates");
-    Zip("unknown.zip", ("0000/ab/abcdef12",new byte[]{1}), ("0000/notes.txt",new byte[]{1}));
+    Zip("unknown.zip", ("0000/ab/abcdef12",new byte[]{1}), ("0000/unexpected.bin",new byte[]{1}));
     Reject(() => { using var a = new PublicArchive(Path.Combine(root,"unknown.zip")); a.ReadAnimations(); }, "reject unknown asset layout");
     using (var a = new PublicArchive(Path.Combine(root,"cards.overframes")))
         Check(a.ReadOverframes().Single().CardId == 100, "read final canvas and card id");
