@@ -36,6 +36,28 @@ try
     Reject(() => GitUpdater.ParseRemoteHead("not-a-sha\trefs/heads/main"), "reject invalid Git SHA");
     Check(CreatorUpdate.ValidBuildId("0123456789ab-01234567"), "valid updater build id");
     Check(!CreatorUpdate.ValidBuildId("../escape") && !CreatorUpdate.ValidBuildId("0123456789ab-01234567\n"), "reject unsafe updater build id");
+    Check(UnityFsInspector.Decode(new byte[]{0x50,65,66,67,68,69},5,2).SequenceEqual("ABCDE"u8.ToArray()),"LZ4 literal block");
+    Check(UnityFsInspector.Decode(new byte[]{0x10,65,1,0,0x50,66,67,68,69,70},10,2).SequenceEqual("AAAAABCDEF"u8.ToArray()),"LZ4 overlapping match");
+    Reject(()=>UnityFsInspector.Decode(new byte[]{0x00,0,0},4,2),"reject zero LZ4 offset");
+    Reject(()=>UnityFsInspector.Decode(new byte[]{0x50,65},5,2),"reject truncated literals");
+    // Complete synthetic UnityFS archive with uncompressed block table at the end.
+    using(var table=new MemoryStream())
+    {
+        void W32(Stream s,uint v){Span<byte>b=stackalloc byte[4];BinaryPrimitives.WriteUInt32BigEndian(b,v);s.Write(b);}
+        void W64(Stream s,ulong v){Span<byte>b=stackalloc byte[8];BinaryPrimitives.WriteUInt64BigEndian(b,v);s.Write(b);}
+        void W16(Stream s,ushort v){Span<byte>b=stackalloc byte[2];BinaryPrimitives.WriteUInt16BigEndian(b,v);s.Write(b);}
+        table.Write(new byte[16]);W32(table,1);W32(table,5);W32(table,5);W16(table,0);
+        W32(table,1);W64(table,0);W64(table,5);W32(table,0);table.Write("CAB-fixture\0"u8);
+        using var full=new MemoryStream();
+        full.Write("UnityFS\0"u8);W32(full,8);full.Write("5.x.x\0"u8);full.Write("6000.3.18f1\0"u8);
+        W64(full,(ulong)(64+5+table.Length));W32(full,(uint)table.Length);W32(full,(uint)table.Length);W32(full,0xc0);
+        while(full.Length<64)full.WriteByte(0);
+        full.Write("ABCDE"u8);full.Write(table.ToArray());
+        var report=UnityFsInspector.Inspect(full);
+        Check(report.BlocksVerified&&report.ExpandedBytes==5&&report.Nodes.Single().Name=="CAB-fixture","inspect complete UnityFS fixture");
+        full.SetLength(full.Length-1);
+        Reject(()=>UnityFsInspector.Inspect(full),"reject truncated UnityFS container");
+    }
     byte[] png = new byte[33]; // Synthetic IHDR header; not a decodable PNG.
     new byte[]{137,80,78,71,13,10,26,10}.CopyTo(png,0);
     BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(8,4),13);

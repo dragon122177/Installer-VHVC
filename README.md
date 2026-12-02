@@ -2,7 +2,7 @@
 
 Collection packaging and deployment toolkit.
 
-**Development preview · v0.4.2**
+**Development preview · v0.4.3**
 
 ## Quick start
 
@@ -19,6 +19,8 @@ The Creator is a visual collection authoring tool with branding, configurable co
 Click **Update from Git** inside the Creator. The explicit action fetches the official source, runs regression checks and publishes a separate application build before fast-forwarding a clean checkout and starts it with the current collection draft. The old window closes only after the replacement reports successful startup. The existing executable is not overwritten. Launch scripts reopen the last acknowledged build. Preview generation packages the current editor configuration directly. Git and the .NET 8 SDK are required; source ZIP downloads cannot self-update.
 
 Keep your inputs and outputs outside the checkout. Local update artifacts are ignored by Git. No account credentials or collection data are uploaded by the updater.
+
+The Creator includes a read-only deep bundle inspection tool. Installation remains disabled.
 
 ## Development
 

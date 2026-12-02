@@ -3,6 +3,17 @@ using VCVH.Core;
 
 try
 {
+    if (args.Length == 2 && args[0] == "inspect-unity")
+    {
+        using var stream=File.OpenRead(args[1]);
+        Console.WriteLine(JsonSerializer.Serialize(UnityFsInspector.Inspect(stream),PackageRules.Json));
+        return 0;
+    }
+    if (args.Length == 2 && args[0] == "inspect-unity-zip")
+    {
+        Console.WriteLine(JsonSerializer.Serialize(UnityFsInspector.InspectZip(args[1]),PackageRules.Json));
+        return 0;
+    }
     if (args.Length == 3 && args[0] == "inspect")
     {
         using var archive = new PublicArchive(args[2]);
@@ -47,7 +58,7 @@ try
         else throw new ArgumentException("Use check or apply.");
         return 0;
     }
-    Console.Error.WriteLine("Usage: inspect overframes|animations <file> OR build <config.json> <output.vcvh.zip> OR discover OR preflight <package.vcvh.zip> <player-folder> [--with-animations|--without-animations] OR git-update check|apply");
+    Console.Error.WriteLine("Usage: inspect overframes|animations <file> OR build <config.json> <output.vcvh.zip> OR discover OR preflight <package.vcvh.zip> <player-folder> [--with-animations|--without-animations] OR git-update check|apply OR inspect-unity <bundle> OR inspect-unity-zip <zip>");
     return 2;
 }
 catch (Exception error)

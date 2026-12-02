@@ -321,7 +321,7 @@ public static class CollectionBuilder
                 }
                 var manifest = new
                 {
-                    formatVersion = 2, builderVersion = "0.4.2", author = "VCVH",
+                    formatVersion = 2, builderVersion = "0.4.3", author = "VCVH",
                     config.Name, config.Version, config.Variant, config.Region,
                     animationsOptional = assets.Count > 0 && config.AnimationsOptional,
                     installAnimationsByDefault = assets.Count > 0 &&
