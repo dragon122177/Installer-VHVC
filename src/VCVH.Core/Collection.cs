@@ -20,6 +20,7 @@ public sealed class CollectionConfig
     public string? Icon { get; set; }
     public string? Readme { get; set; }
     public string? ReadmeText { get; set; }
+    public bool IncludeImportedCardList { get; set; } = true;
     public string CardsMode { get; set; } = "required";
     public List<ComponentInput> Cosmetics { get; set; } = new();
     public string[] Languages { get; set; } = new[]{"en"};
@@ -157,31 +158,63 @@ public sealed class PublicArchive : IDisposable
         return cards;
     }
 
-    public IReadOnlyList<AnimationAsset> ReadAnimations()
+    public IReadOnlyList<AnimationAsset> ReadAnimations()=>ReadBundleZip();
+
+    // Accept the asset-root contents directly, or under one arbitrary common wrapper.
+    // No extraction to input-controlled paths. Text notes are not bundle payloads.
+    public IReadOnlyList<AnimationAsset> ReadBundleZip()
     {
-        // Public animation ZIP contract verified against a creator export: 0000/ab/abcdef12.
-        // Instructions outside the asset root are intentionally not packaged.
-        var roots = entries.Keys.Select(name => name.Split('/'))
-            .Where(p => p.Length >= 3 && p[^3] == "0000")
-            .Select(p => string.Join("/", p.Take(p.Length - 2)))
-            .Distinct(StringComparer.Ordinal).ToArray();
-        PackageRules.Require(roots.Length == 1, "Expected exactly one 0000 asset root.");
-        var prefix = roots[0] + "/";
-        var assets = new List<AnimationAsset>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var name in entries.Keys.Where(n => n.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+        var assets=new List<AnimationAsset>();
+        var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string? root=null;
+        foreach(string name in entries.Keys)
         {
-            var relative = name[prefix.Length..].Split('/');
-            PackageRules.Require(relative.Length == 2 && PackageRules.IsBundle(relative[1]) &&
-                relative[0].Equals(relative[1][..2], StringComparison.OrdinalIgnoreCase),
-                $"Unexpected animation asset path: {name}");
-            var bundle = relative[1].ToLowerInvariant();
-            PackageRules.Require(seen.Add(bundle) && Get(name).Length > 0, $"Invalid or duplicate animation asset: {name}");
+            string extension=Path.GetExtension(name);
+            if(extension.Equals(".txt",StringComparison.OrdinalIgnoreCase)||
+                extension.Equals(".md",StringComparison.OrdinalIgnoreCase))continue;
+            var p=name.Split('/');
+            PackageRules.Require(p.Length>=2&&PackageRules.IsBundle(p[^1])&&
+                p[^2].Equals(p[^1][..2],StringComparison.OrdinalIgnoreCase),"Unexpected bundle path: "+name);
+            string parent=string.Join("/",p.Take(p.Length-2));
+            root??=parent;
+            PackageRules.Require(root.Equals(parent,StringComparison.Ordinal),"Multiple asset roots in one ZIP.");
+            string bundle=p[^1].ToLowerInvariant();
+            PackageRules.Require(seen.Add(bundle)&&Get(name).Length>0,"Duplicate or empty bundle: "+bundle);
             ValidateUnityFsHeader(Get(name));
-            assets.Add(new(bundle, name));
+            assets.Add(new(bundle,name));
         }
-        PackageRules.Require(assets.Count > 0, "No animation assets found.");
-        return assets.OrderBy(a => a.Bundle, StringComparer.Ordinal).ToArray();
+        PackageRules.Require(assets.Count>0,"No bundle assets found.");
+        return assets.OrderBy(a=>a.Bundle,StringComparer.Ordinal).ToArray();
+    }
+
+    // Only exact code/name pairs referring to assets in this archive are imported.
+    // Ignore prose, links, install instructions, unmatched IDs and ambiguous names.
+    public IReadOnlyDictionary<string,string> ReadBundleNames(IEnumerable<AnimationAsset> assets)
+    {
+        var allowed=assets.Select(a=>a.Bundle).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var labels=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        var ambiguous=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        long scanned=0;
+        foreach(string path in entries.Keys)
+        {
+            string ext=Path.GetExtension(path);
+            if(!ext.Equals(".txt",StringComparison.OrdinalIgnoreCase)&&!ext.Equals(".md",StringComparison.OrdinalIgnoreCase))continue;
+            var entry=Get(path);
+            if(entry.Length>256*1024||scanned+entry.Length>1024*1024)continue;
+            scanned+=entry.Length;
+            using var reader=new StreamReader(entry.Open(),System.Text.Encoding.UTF8,true);
+            string? line;
+            while((line=reader.ReadLine())!=null)
+            {
+                var match=Regex.Match(line.Trim(),@"\A([0-9a-fA-F]{8})[ \t]+(.{1,500})\z");
+                if(!match.Success)continue;
+                string id=match.Groups[1].Value.ToLowerInvariant(),label=match.Groups[2].Value.Trim();
+                if(!allowed.Contains(id)||label.Length==0||label.Any(char.IsControl)||ambiguous.Contains(id))continue;
+                if(labels.TryGetValue(id,out string? old)&&old!=label){labels.Remove(id);ambiguous.Add(id);}
+                else labels[id]=label;
+            }
+        }
+        return labels;
     }
 
     private static void ValidateUnityFsHeader(ZipArchiveEntry entry)
@@ -291,37 +324,49 @@ public static class CollectionBuilder
                     CopyEntry(zip, $"animations/{a.Bundle[..2]}/{a.Bundle}", animations!.Get(a.Source)))).ToArray();
                 var used=new HashSet<string>(cards.Where(x=>x.Bundle!=null).Select(x=>x.Bundle!).Concat(assets.Select(x=>x.Bundle)),StringComparer.OrdinalIgnoreCase);
                 var cosmeticAssets=new List<CosmeticPayload>();
+                var importedNames=new SortedDictionary<string,string>(StringComparer.Ordinal);
                 foreach(var input in config.Cosmetics)
                 {
                     using var source=new PublicArchive(Resolve(input.Source));
-                    foreach(var asset in source.ReadAnimations())
+                    var bundleAssets=source.ReadBundleZip();
+                    if(input.Id=="standard-cards"&&config.IncludeImportedCardList)
+                        foreach(var pair in source.ReadBundleNames(bundleAssets))importedNames.Add(pair.Key,pair.Value);
+                    foreach(var asset in bundleAssets)
                     {
                         PackageRules.Require(used.Add(asset.Bundle),"Bundle overlap between components: "+asset.Bundle);
                         cosmeticAssets.Add(new(input.Id,asset.Bundle,CopyEntry(zip,$"cosmetics/{input.Id}/{asset.Bundle[..2]}/{asset.Bundle}",source.Get(asset.Source))));
                     }
                 }
                 var components=new List<ComponentChoice>();
-                if(cards.Count>0) components.Add(new("cards","Card Artwork",config.CardsMode,cards.Count));
+                if(cards.Count>0) components.Add(new("cards",ComponentCatalog.Get("cards").Label,config.CardsMode,cards.Count));
                 if(assets.Count>0) components.Add(new("animations","Card Animations",!config.AnimationsOptional?"required":config.InstallAnimationsByDefault?"optional-on":"optional-off",assets.Count));
                 components.AddRange(choices.Select(x=>x with {Count=cosmeticAssets.Count(a=>a.Category==x.Id)}));
                 PackageRules.Require(components.Count>0,"No component payloads.");
                 var cover = AddOptional(zip, config.Cover, "branding/cover", new[]{".png",".jpg",".jpeg"}, 16*1024*1024, Resolve);
                 var icon = AddOptional(zip, config.Icon, "branding/icon", new[]{".png",".ico"}, 4*1024*1024, Resolve);
-                var readme = AddOptional(zip, config.Readme, "README", new[]{".txt",".md"}, 1024*1024, Resolve);
-                if(config.ReadmeText is not null)
+                PayloadFile? readme=null;
+                PackageRules.Require(config.ReadmeText is null||config.Readme is null,"Choose a README file or text, not both.");
+                if(importedNames.Count==0&&config.ReadmeText is null)
+                    readme=AddOptional(zip,config.Readme,"README",new[]{".txt",".md"},1024*1024,Resolve);
+                else
                 {
-                    PackageRules.Require(config.Readme is null,"Choose a README file or text, not both.");
-                    byte[] bytes=System.Text.Encoding.UTF8.GetBytes(config.ReadmeText);
-                    PackageRules.Require(bytes.Length<=1024*1024,"README too large.");
-                    if(bytes.Length>0)
+                    string notes=config.ReadmeText??"";
+                    if(config.Readme is not null)
                     {
-                        using var text=new MemoryStream(bytes);
-                        readme=Copy(zip,"README.txt",text,bytes.Length);
+                        string file=Resolve(config.Readme);
+                        PackageRules.Require(new[]{".txt",".md"}.Contains(Path.GetExtension(file).ToLowerInvariant())&&new FileInfo(file).Length<=1024*1024,"Invalid README file.");
+                        notes=File.ReadAllText(file);
                     }
+                    if(importedNames.Count>0)
+                        notes=notes.TrimEnd()+(string.IsNullOrWhiteSpace(notes)?"":"\n\n")+"Standard Card Artwork — included cards\n"+
+                            string.Join("\n",importedNames.Select(x=>x.Key+" "+x.Value))+"\n";
+                    byte[] bytes=System.Text.Encoding.UTF8.GetBytes(notes);
+                    PackageRules.Require(bytes.Length<=1024*1024,"README too large.");
+                    if(bytes.Length>0){using var text=new MemoryStream(bytes);readme=Copy(zip,"README.txt",text,bytes.Length);}
                 }
                 var manifest = new
                 {
-                    formatVersion = 2, builderVersion = "0.4.4", author = "VCVH",
+                    formatVersion = 2, builderVersion = "0.4.5", author = "VCVH",
                     config.Name, config.Version, config.Variant, config.Region,
                     animationsOptional = assets.Count > 0 && config.AnimationsOptional,
                     installAnimationsByDefault = assets.Count > 0 &&

@@ -202,6 +202,35 @@ try
         Check(z.GetEntry("cosmetics/sleeves/33/33333333")!=null && z.GetEntry("README.txt")!=null,"cosmetic payload and custom README");
     }
     Check(!Preflight.Inspect(cosmeticOutput,player).CanInstall,"cosmetics remain read-only");
+    Zip("normal-cards.zip",("Collection/44/44444444",unity),("Collection/55/55555555",unity),
+        ("Collection/creator.txt",System.Text.Encoding.UTF8.GetBytes("Visit my page\n44444444 Example Card\n55555555 Second Card\n99999999 Not in archive")));
+    using(var z=new PublicArchive(Path.Combine(root,"normal-cards.zip")))
+    {
+        var assets=z.ReadBundleZip();
+        Check(assets.Count==2&&z.ReadBundleNames(assets).Count==2,"arbitrary wrapper and matching card names");
+    }
+    Zip("direct.zip",("44/44444444",unity));
+    using(var z=new PublicArchive(Path.Combine(root,"direct.zip")))Check(z.ReadBundleZip().Count==1,"direct bundle root");
+    Zip("two-roots.zip",("A/44/44444444",unity),("B/55/55555555",unity));
+    Reject(()=>{using var z=new PublicArchive(Path.Combine(root,"two-roots.zip"));z.ReadBundleZip();},"reject ambiguous roots");
+    var standard=new CollectionConfig{Name="Standard cards",Cosmetics=new(){new("standard-cards","normal-cards.zip","optional-on")},ReadmeText="My collection credits"};
+    string standardOutput=Path.Combine(root,"standard.vcvh.zip");
+    CollectionBuilder.Build(standard,root,standardOutput);
+    using(var z=ZipFile.OpenRead(standardOutput))
+    {
+        using var m=z.GetEntry("manifest.json")!.Open();using var doc=JsonDocument.Parse(m);
+        var wizard=WizardDescription.Read(doc.RootElement);
+        Check(wizard.Components.Single().Id=="standard-cards","standard cards separate from overframes");
+        using var reader=new StreamReader(z.GetEntry("README.txt")!.Open());string notes=reader.ReadToEnd();
+        Check(notes.Contains("My collection credits")&&notes.Contains("44444444 Example Card")&&!notes.Contains("99999999")&&!notes.Contains("Visit my page"),"merge matched names only");
+        Check(z.Entries.Count==4&&z.GetEntry("Collection/creator.txt")==null,"exclude original notes");
+    }
+    Check(!Preflight.Inspect(standardOutput,player).CanInstall,"standard cards remain read-only");
+    standard.IncludeImportedCardList=false;
+    string noList=Path.Combine(root,"no-list.vcvh.zip");CollectionBuilder.Build(standard,root,noList);
+    using(var z=ZipFile.OpenRead(noList))
+    using(var reader=new StreamReader(z.GetEntry("README.txt")!.Open()))
+        Check(reader.ReadToEnd()=="My collection credits","creator can omit imported names");
     string fixture=Path.Combine(root,"transaction-fixture");
     SafeInstallationEngine.InitializeFixture(fixture);
     string aTarget=Path.Combine(fixture,"assets","11","11111111");

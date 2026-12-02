@@ -10,7 +10,8 @@ public static class ComponentCatalog
 {
     public static readonly IReadOnlyList<ComponentDefinition> All = new ComponentDefinition[]
     {
-        new("cards","Card Artwork",".overframes"),
+        new("cards","Overframes",".overframes"),
+        new("standard-cards","Standard Card Artwork",".zip"),
         new("animations","Card Animations",".zip"),
         new("sleeves","Card Sleeves",".zip"),
         new("icons","Profile Icons",".zip"),
@@ -53,8 +54,9 @@ public sealed record WizardDescription(string Name,string Version,string Variant
         var list=root.GetProperty("components").Deserialize<ComponentChoice[]>(PackageRules.Json)
             ?? throw new InvalidDataException("Missing components.");
         PackageRules.Require(list.Length>0 && list.Select(x=>x.Id).Distinct(StringComparer.Ordinal).Count()==list.Length &&
-            list.All(x=>ComponentCatalog.ValidMode(x.Mode)&&x.Count>0&&ComponentCatalog.Get(x.Id).Label==x.Label),
+            list.All(x=>ComponentCatalog.ValidMode(x.Mode)&&x.Count>0&&(ComponentCatalog.Get(x.Id).Label==x.Label || (x.Id=="cards"&&x.Label=="Card Artwork"))),
             "Invalid component manifest.");
+        list=list.Select(x=>x with {Label=ComponentCatalog.Get(x.Id).Label}).ToArray();
         string? PathFor(string key)=>root.TryGetProperty(key,out var p)&&p.ValueKind!=JsonValueKind.Null
             ? p.GetProperty("path").GetString():null;
         return new(root.GetProperty("name").GetString()??"",root.GetProperty("version").GetString()??"",

@@ -39,6 +39,7 @@ public sealed class CreatorWindow : Window
     private string? cover,icon,checkout;
     private readonly TextBlock coverLabel=new(){Text="No cover selected"},iconLabel=new(){Text="No icon selected"};
     private readonly Dictionary<string,(TextBox Path,ComboBox Mode)> rows=new();
+    private readonly CheckBox importCardList=new(){Content="Include imported card names and codes in the single README",IsChecked=true};
     private readonly CheckBox en=new(){Content="English",IsChecked=true},es=new(){Content="Español"},ja=new(){Content="日本語"};
     private readonly CheckBox win=new(){Content="Windows x64",IsChecked=true},linux=new(){Content="Linux / Steam Deck",IsChecked=true};
     private readonly Button check=new(){Content="Check GitHub"},update=new(){Content="⟳ Update from Git"},build=new(){Content="Generate collection package"},discover=new(){Content="Find Master Duel"};
@@ -47,7 +48,7 @@ public sealed class CreatorWindow : Window
     private readonly Button generatePreview=new(){Content="Generate preview executable (EXE / Linux)",IsEnabled=false};
     public CreatorWindow()
     {
-        Title="VCVH Installer Builder v0.4.4"; Width=1140; Height=800; MinWidth=800; MinHeight=550;
+        Title="VCVH Installer Builder v0.4.5"; Width=1140; Height=800; MinWidth=800; MinHeight=550;
         var main=new DockPanel{Margin=new Thickness(18)};
         var header=new DockPanel{Margin=new Thickness(0,0,0,12)};
         var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
@@ -78,11 +79,12 @@ public sealed class CreatorWindow : Window
             var path=await Pick("Installer icon",new[]{"*.ico","*.png"});
             if(path==null)return;icon=path;iconLabel.Text=System.IO.Path.GetFileName(path);
         },()=>{icon=null;iconLabel.Text="No icon selected";}));
-        Section("Collection contents");
-        editor.Children.Add(new TextBlock{Text="Empty categories are never exported. Cosmetic ZIP support is experimental.",TextWrapping=TextWrapping.Wrap});
+        Section("Collection contents — choose only what you need");
+        editor.Children.Add(new TextBlock{Text="Overframes (.overframes) and standard cards (.zip) are separate. Leave any category empty to exclude it. ZIP resources are structurally checked; installation remains locked.",TextWrapping=TextWrapping.Wrap});
         foreach(var def in ComponentCatalog.All) AddComponent(def);
         var inspect=new Button{Content="Deep inspect animation bundles (read-only)"};
-        editor.Children.Add(inspect);
+        var diagnostics=new StackPanel{Spacing=6};
+        diagnostics.Children.Add(inspect);
         inspect.Click+=async (_,_)=>await Work(async ()=>
         {
             var input=Inputs().FirstOrDefault(x=>x.Id=="animations")??throw new InvalidOperationException("Select a Card Animations ZIP first.");
@@ -90,7 +92,7 @@ public sealed class CreatorWindow : Window
             status.Text=$"Verified {results.Count} UnityFS bundles: metadata and compressed blocks decoded. No files installed.";
         });
         var objectInspect=new Button{Content="Inspect Unity objects (read-only)"};
-        editor.Children.Add(objectInspect);
+        diagnostics.Children.Add(objectInspect);
         objectInspect.Click+=async (_,_)=>await Work(async ()=>
         {
             var input=Inputs().FirstOrDefault(x=>x.Id=="animations")??throw new InvalidOperationException("Select a Card Animations ZIP first.");
@@ -98,7 +100,8 @@ public sealed class CreatorWindow : Window
             var all=result.SelectMany(x=>x.Files).SelectMany(x=>x.Objects).ToArray();
             status.Text=$"{result.Length} bundles / {all.Length} objects: "+string.Join(", ",all.GroupBy(x=>x.ClassName).Select(x=>$"{x.Key}: {x.Count()}"))+". No files installed.";
         });
-        Section("README / credits");editor.Children.Add(readme);
+        editor.Children.Add(new Expander{Header="Advanced diagnostics",Content=diagnostics,IsExpanded=false});
+        Section("README / credits");editor.Children.Add(readme);editor.Children.Add(importCardList);
         Section("Languages (package metadata)");editor.Children.Add(en);editor.Children.Add(es);editor.Children.Add(ja);
         Section("Target platforms (package metadata)");editor.Children.Add(win);editor.Children.Add(linux);
         editor.Children.Add(discover);
@@ -173,7 +176,7 @@ public sealed class CreatorWindow : Window
             var draft=System.Text.Json.JsonSerializer.Deserialize<CreatorDraft>(File.ReadAllText(path),PackageRules.Json)
                 ??throw new InvalidDataException("Missing update draft.");
             var cfg=draft.Configuration;
-            name.Text=cfg.Name;version.Text=cfg.Version;variant.SelectedItem=cfg.Variant;region.SelectedItem=cfg.Region;readme.Text=cfg.ReadmeText;
+            name.Text=cfg.Name;version.Text=cfg.Version;variant.SelectedItem=cfg.Variant;region.SelectedItem=cfg.Region;readme.Text=cfg.ReadmeText;importCardList.IsChecked=cfg.IncludeImportedCardList;
             foreach(var row in rows.Values)row.Path.Text="";
             void SetRow(string id,string? source,string mode)
             {
@@ -221,19 +224,30 @@ public sealed class CreatorWindow : Window
     private void AddComponent(ComponentDefinition def)
     {
         var path=new TextBox{Watermark="No file selected",IsReadOnly=true};
-        var mode=new ComboBox{ItemsSource=new[]{"Required","Optional — enabled","Optional — disabled"},SelectedIndex=def.Id=="cards"?0:1};
+        var mode=new ComboBox{ItemsSource=new[]{"Required","Optional — enabled","Optional — disabled"},SelectedIndex=1};
         rows.Add(def.Id,(path,mode));
-        var row=new StackPanel{Spacing=4};row.Children.Add(new TextBlock{Text=def.Label,FontWeight=FontWeight.SemiBold});row.Children.Add(path);
+        var info=new TextBlock{Text="Not included",FontSize=12,TextWrapping=TextWrapping.Wrap};
+        var row=new StackPanel{Spacing=4};row.Children.Add(new TextBlock{Text=def.Label,FontWeight=FontWeight.SemiBold});row.Children.Add(path);row.Children.Add(info);
         var controls=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
         var browse=new Button{Content="Browse…"};var clear=new Button{Content="Clear"};
         controls.Children.Add(browse);controls.Children.Add(clear);controls.Children.Add(mode);row.Children.Add(controls);
         editor.Children.Add(row);
         browse.Click+=async (_,_)=>await Work(async ()=>
         {
-            string? chosen=await Pick(def.Label,new[]{"*"+def.Extension});if(chosen!=null)path.Text=chosen;
+            string? chosen=await Pick(def.Label,new[]{"*"+def.Extension});
+            if(chosen==null)return;
+            var summary=await Task.Run(()=>
+            {
+                using var archive=new PublicArchive(chosen);
+                if(def.Id=="cards")return archive.ReadOverframes().Count+" overframes";
+                var assets=archive.ReadBundleZip();
+                var names=def.Id=="standard-cards"?archive.ReadBundleNames(assets).Count:0;
+                return assets.Count+" bundles"+(names>0?" · "+names+" card names found":"");
+            });
+            path.Text=chosen;info.Text=summary;status.Text=def.Label+" imported. Original file unchanged.";
         });
-        clear.Click+=(_,_)=>path.Text="";
-        path.TextChanged+=(_,_)=>Refresh();mode.SelectionChanged+=(_,_)=>Refresh();
+        clear.Click+=(_,_)=>{path.Text="";info.Text="Not included";};
+        path.TextChanged+=(_,_)=>{info.Text=string.IsNullOrWhiteSpace(path.Text)?"Not included":"Selected file";Refresh();};mode.SelectionChanged+=(_,_)=>Refresh();
     }
     private ComponentInput[] Inputs()=>rows.Where(x=>!string.IsNullOrWhiteSpace(x.Value.Path.Text))
         .Select(x=>new ComponentInput(x.Key,x.Value.Path.Text!,x.Value.Mode.SelectedIndex switch{0=>"required",2=>"optional-off",_=>"optional-on"})).ToArray();
@@ -243,7 +257,7 @@ public sealed class CreatorWindow : Window
         return new CollectionConfig{Name=name.Text??"",Version=version.Text??"",Variant=(string)variant.SelectedItem!,Region=(string)region.SelectedItem!,
             Overframes=cards?.Source,CardsMode=cards?.Mode??"required",Animations=anim?.Source,AnimationsOptional=anim?.Mode!="required",
             InstallAnimationsByDefault=anim?.Mode!="optional-off",Cosmetics=inputs.Where(x=>x.Id is not ("cards" or "animations")).ToList(),
-            Cover=cover,Icon=icon,ReadmeText=readme.Text,Languages=new[]{(en,"en"),(es,"es"),(ja,"ja")}.Where(x=>x.Item1.IsChecked==true).Select(x=>x.Item2).ToArray(),
+            Cover=cover,Icon=icon,ReadmeText=readme.Text,IncludeImportedCardList=importCardList.IsChecked==true,Languages=new[]{(en,"en"),(es,"es"),(ja,"ja")}.Where(x=>x.Item1.IsChecked==true).Select(x=>x.Item2).ToArray(),
             Platforms=new[]{(win,"win-x64"),(linux,"linux-x64")}.Where(x=>x.Item1.IsChecked==true).Select(x=>x.Item2).ToArray()};
     }
     private void Refresh()

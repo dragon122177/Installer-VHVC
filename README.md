@@ -2,7 +2,7 @@
 
 Collection packaging and deployment toolkit.
 
-**Development preview · v0.4.4**
+**Development preview · v0.4.5**
 
 ## Quick start
 

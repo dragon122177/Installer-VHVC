@@ -180,7 +180,7 @@ public static class Preflight
         if (selected) blockers.Add("Animation dependency and shared asset merge not implemented.");
         if (cards.Length == 0 && anims.Length == 0 && cosmetics.Length==0) throw new InvalidDataException("Empty collection.");
         blockers.Add("TCG/OCG mapping not yet verified; region is informational only.");
-        if(cosmetics.Length>0) blockers.Add("Cosmetic component mappings not yet verified.");
+        if(cosmetics.Length>0) blockers.Add("Standard-card and cosmetic component mappings not yet verified.");
         if(descriptor!=null && descriptor.Components.Any(x=>x.Id!="animations" && x.Mode!="required")) blockers.Add("Optional card/cosmetic selections are preview-only in this preflight.");
         foreach (var card in cards)
         {
@@ -261,6 +261,6 @@ public static class Preflight
         using var file = File.OpenRead(target);
         string existing = Convert.ToHexString(SHA256.HashData(file)).ToLowerInvariant();
         return new(component, bundle, target,
-            component == "animation" && existing == hash ? "identical" : "existing-needs-inspection", existing);
+            component != "overframe" && existing == hash ? "identical" : "existing-needs-inspection", existing);
     }
 }
