@@ -2,7 +2,7 @@
 
 Collection packaging and deployment toolkit.
 
-**Development preview · v0.4.3**
+**Development preview · v0.4.4**
 
 ## Quick start
 
@@ -20,7 +20,7 @@ Click **Update from Git** inside the Creator. The explicit action fetches the of
 
 Keep your inputs and outputs outside the checkout. Local update artifacts are ignored by Git. No account credentials or collection data are uploaded by the updater.
 
-The Creator includes a read-only deep bundle inspection tool. Installation remains disabled.
+The Creator includes a read-only deep bundle and serialized object inspection tool. Installation remains disabled.
 
 ## Development
 

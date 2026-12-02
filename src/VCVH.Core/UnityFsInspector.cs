@@ -14,9 +14,10 @@ public static class UnityFsInspector
     private const int MaxBlock=64*1024*1024;
     private const long MaxExpanded=2L*1024*1024*1024;
     private static readonly UTF8Encoding Utf8=new(false,true);
-    public static UnityInspection Inspect(Stream input,bool verifyBlocks=true)
+    public static UnityInspection Inspect(Stream input,bool verifyBlocks=true,Stream? expandedOutput=null)
     {
         PackageRules.Require(input.CanRead&&input.CanSeek,"Seekable stream required.");
+        PackageRules.Require(expandedOutput==null||(verifyBlocks&&expandedOutput.CanWrite&&!ReferenceEquals(input,expandedOutput)),"Invalid expansion destination.");
         try
         {
             input.Position=0;
@@ -77,7 +78,10 @@ public static class UnityFsInspector
             {
                 input.Position=dataStart;
                 foreach(var b in blocks)
-                    Decode(ReadBytes(input,(int)b.Compressed),(int)b.Uncompressed,b.Flags&63);
+                {
+                    byte[] decoded=Decode(ReadBytes(input,(int)b.Compressed),(int)b.Uncompressed,b.Flags&63);
+                    expandedOutput?.Write(decoded);
+                }
                 PackageRules.Require(input.Position==dataEnd,"Block stream length mismatch.");
             }
             return new(format,unity,input.Length,total,flags,blocks.Count,verifyBlocks,nodes.ToArray());

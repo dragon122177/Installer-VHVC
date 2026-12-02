@@ -58,6 +58,37 @@ try
         full.SetLength(full.Length-1);
         Reject(()=>UnityFsInspector.Inspect(full),"reject truncated UnityFS container");
     }
+    // Modern serialized v22 fixture: two types, two named objects, one tiny type tree.
+    using(var m=new MemoryStream())
+    {
+        using var w=new BinaryWriter(m,System.Text.Encoding.UTF8,true);
+        w.Write("6000.3.18f1\0"u8);w.Write(19);w.Write((byte)1);w.Write(2);
+        foreach(int type in new[]{28,49})
+        {
+            w.Write(type);w.Write((byte)0);w.Write((short)-1);w.Write(new byte[16]);
+            w.Write(1);w.Write(0);w.Write(new byte[32]);w.Write(0);
+        }
+        w.Write(2);
+        while(m.Position%4!=0)w.Write((byte)0);
+        w.Write(100L);w.Write(0L);w.Write(8u);w.Write(0);
+        w.Write(101L);w.Write(8L);w.Write(8u);w.Write(1);
+        byte[] metadata=m.ToArray();int dataOffset=(48+metadata.Length+15)&~15;
+        byte[] asset=new byte[dataOffset+16];
+        BinaryPrimitives.WriteUInt32BigEndian(asset.AsSpan(8,4),22);
+        BinaryPrimitives.WriteUInt32BigEndian(asset.AsSpan(20,4),(uint)metadata.Length);
+        BinaryPrimitives.WriteUInt64BigEndian(asset.AsSpan(24,8),(ulong)asset.Length);
+        BinaryPrimitives.WriteUInt64BigEndian(asset.AsSpan(32,8),(ulong)dataOffset);
+        metadata.CopyTo(asset,48);
+        BinaryPrimitives.WriteInt32LittleEndian(asset.AsSpan(dataOffset,4),4);
+        "art1"u8.CopyTo(asset.AsSpan(dataOffset+4));
+        BinaryPrimitives.WriteInt32LittleEndian(asset.AsSpan(dataOffset+8,4),4);
+        "text"u8.CopyTo(asset.AsSpan(dataOffset+12));
+        using var file=new MemoryStream(asset);
+        var inspected=UnityObjectInspector.InspectSerialized(file,0,asset.Length,"CAB-test");
+        Check(inspected.Objects.Length==2&&inspected.Objects[0].ClassName=="Texture2D"&&inspected.Objects[1].Name=="text","parse v22 object index and names");
+        BinaryPrimitives.WriteUInt64BigEndian(asset.AsSpan(32,8),ulong.MaxValue);
+        Reject(()=>UnityObjectInspector.InspectSerialized(file,0,asset.Length,"CAB-test"),"reject invalid serialized data extent");
+    }
     byte[] png = new byte[33]; // Synthetic IHDR header; not a decodable PNG.
     new byte[]{137,80,78,71,13,10,26,10}.CopyTo(png,0);
     BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(8,4),13);

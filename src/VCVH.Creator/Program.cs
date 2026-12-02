@@ -47,7 +47,7 @@ public sealed class CreatorWindow : Window
     private readonly Button generatePreview=new(){Content="Generate preview executable (EXE / Linux)",IsEnabled=false};
     public CreatorWindow()
     {
-        Title="VCVH Installer Builder v0.4.3"; Width=1140; Height=800; MinWidth=800; MinHeight=550;
+        Title="VCVH Installer Builder v0.4.4"; Width=1140; Height=800; MinWidth=800; MinHeight=550;
         var main=new DockPanel{Margin=new Thickness(18)};
         var header=new DockPanel{Margin=new Thickness(0,0,0,12)};
         var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
@@ -88,6 +88,15 @@ public sealed class CreatorWindow : Window
             var input=Inputs().FirstOrDefault(x=>x.Id=="animations")??throw new InvalidOperationException("Select a Card Animations ZIP first.");
             var results=await Task.Run(()=>UnityFsInspector.InspectZip(input.Source));
             status.Text=$"Verified {results.Count} UnityFS bundles: metadata and compressed blocks decoded. No files installed.";
+        });
+        var objectInspect=new Button{Content="Inspect Unity objects (read-only)"};
+        editor.Children.Add(objectInspect);
+        objectInspect.Click+=async (_,_)=>await Work(async ()=>
+        {
+            var input=Inputs().FirstOrDefault(x=>x.Id=="animations")??throw new InvalidOperationException("Select a Card Animations ZIP first.");
+            var result=await Task.Run(()=>UnityObjectInspector.InspectZip(input.Source));
+            var all=result.SelectMany(x=>x.Files).SelectMany(x=>x.Objects).ToArray();
+            status.Text=$"{result.Length} bundles / {all.Length} objects: "+string.Join(", ",all.GroupBy(x=>x.ClassName).Select(x=>$"{x.Key}: {x.Count()}"))+". No files installed.";
         });
         Section("README / credits");editor.Children.Add(readme);
         Section("Languages (package metadata)");editor.Children.Add(en);editor.Children.Add(es);editor.Children.Add(ja);
