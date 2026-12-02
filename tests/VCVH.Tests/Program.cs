@@ -130,6 +130,23 @@ try
     File.WriteAllText(configPath,JsonSerializer.Serialize(config,PackageRules.Json));
     Reject(() => CollectionBuilder.Build(configPath,Path.Combine(root,"blocked.zip")),"reject overlapping asset IDs");
     Check(!File.Exists(Path.Combine(root,"blocked.zip")), "no partial output");
+    var choices=ComponentCatalog.Choices(new[]{new ComponentInput("cards","cards.overframes","required"),new ComponentInput("sleeves","","optional-on"),new ComponentInput("animations","animations.zip","optional-off")});
+    Check(choices.Length==2 && choices.All(x=>x.Id!="sleeves"),"empty categories hidden");
+    Check(ComponentCatalog.InitialSelection(choices).SequenceEqual(new[]{"cards"}) && ComponentCatalog.ShowSelection(choices),"component default choices");
+    Check(!ComponentCatalog.ShowSelection(choices.Take(1)),"skip selection when all required");
+    Zip("sleeves.zip",("0000/33/33333333",unity));
+    var cosmeticConfig=new CollectionConfig{Name="Cosmetic fixture",Cosmetics=new(){new("sleeves","sleeves.zip","optional-on")},ReadmeText="custom credits"};
+    string cosmeticOutput=Path.Combine(root,"cosmetic.vcvh.zip");
+    CollectionBuilder.Build(cosmeticConfig,root,cosmeticOutput);
+    using(var z=ZipFile.OpenRead(cosmeticOutput))
+    {
+        using var m=z.GetEntry("manifest.json")!.Open();
+        using var doc=JsonDocument.Parse(m);
+        var wizard=WizardDescription.Read(doc.RootElement);
+        Check(wizard.Components.Length==1 && wizard.Components[0].Id=="sleeves","cosmetics-only manifest");
+        Check(z.GetEntry("cosmetics/sleeves/33/33333333")!=null && z.GetEntry("README.txt")!=null,"cosmetic payload and custom README");
+    }
+    Check(!Preflight.Inspect(cosmeticOutput,player).CanInstall,"cosmetics remain read-only");
     string fixture=Path.Combine(root,"transaction-fixture");
     SafeInstallationEngine.InitializeFixture(fixture);
     string aTarget=Path.Combine(fixture,"assets","11","11111111");

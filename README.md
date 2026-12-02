@@ -2,7 +2,7 @@
 
 Independent collection packaging and installation project for VCVH mods for Yu-Gi-Oh! Master Duel.
 
-**Status: v0.3.0 Safe Installation Engine foundation — not a game installer yet.** The current milestone is deliberately read-only with respect to the game.
+**Status: v0.4.0 Visual Creator Builder — not a game installer yet.** The current milestone is deliberately read-only with respect to the game.
 
 ## Product architecture
 
@@ -10,7 +10,9 @@ Independent collection packaging and installation project for VCVH mods for Yu-G
 - **Collection Installer:** a disposable, offline wizard (Next / Next / Install / Finish), not a mod editor or a resident manager. Windows x64 and Linux x64 / Steam Deck are target platforms; platform support is not yet verified.
 - **Shared core:** archive validation, content manifest, game-path discovery, preflight, transactional writes, backups and independent receipts.
 
-The current implementation is a .NET 8 command-line package builder, archive validator, Steam discovery and read-only preflight tool. A preliminary Avalonia Creator window now provides JSON-based packaging, game discovery, and explicit Git check/update controls. Full graphical collection authoring and installer executable generation remain future milestones. No artwork, third-party editor code, databases or game assets are included in this repository. The project is not affiliated with Konami or AmidoriA.
+The current implementation is a .NET 8 command-line package builder, archive validator, Steam discovery and read-only preflight tool. The Avalonia Creator window now provides visual collection authoring, file selection, artwork/animation/cosmetic categories, per-component defaults, cover preview, icon import, README editing, and dynamic public wizard preview. It generates an intermediate collection package without hand-editing JSON. Cosmetic ZIPs require the 0000 UnityFS layout; actual mappings remain unverified. Languages and target platforms are metadata, not implemented translations or executable generation. No artwork, third-party editor code, databases or game assets are included in this repository. The project is not affiliated with Konami or AmidoriA.
+
+See [visual Builder documentation](docs/visual-builder.md).
 
 ## Windows quick start
 

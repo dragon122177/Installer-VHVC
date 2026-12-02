@@ -2,11 +2,13 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 using Avalonia.Themes.Fluent;
 using VCVH.Core;
 
 namespace VCVH.Creator;
-
 internal static class Program
 {
     [STAThread]
@@ -18,75 +20,173 @@ public sealed class CreatorApp : Application
     public override void Initialize() => Styles.Add(new FluentTheme());
     public override void OnFrameworkInitializationCompleted()
     {
-        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = new CreatorWindow();
+        if(ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) desktop.MainWindow=new CreatorWindow();
         base.OnFrameworkInitializationCompleted();
     }
 }
 public sealed class CreatorWindow : Window
 {
-    private readonly TextBlock status = new() { Text = "Ready. Transaction engine in fixture-only mode; live installation locked.", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-    private readonly TextBox config = new() { Watermark = "Path to collection.json" };
-    private readonly TextBox output = new() { Watermark = "Path to output.vcvh.zip" };
-    private readonly Button check = new() { Content = "⟳ Check GitHub" };
-    private readonly Button update = new() { Content = "↓ Update from Git", IsEnabled = false };
-    private readonly Button build = new() { Content = "Build collection package" };
-    private readonly Button discover = new() { Content = "Find Master Duel" };
-    private string? checkout;
+    private readonly TextBox name=new(){Watermark="Collection name"};
+    private readonly TextBox version=new(){Text="1.0.0"};
+    private readonly ComboBox variant=new(){ItemsSource=new[]{"SFW","NSFW"},SelectedIndex=0};
+    private readonly ComboBox region=new(){ItemsSource=new[]{"universal","tcg","ocg"},SelectedIndex=0};
+    private readonly TextBox readme=new(){AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MinHeight=110,Watermark="Custom instructions, thanks, Pixiv and Nexus links"};
+    private readonly TextBlock status=new(){Text="Development preview — game installation locked.",TextWrapping=TextWrapping.Wrap};
+    private readonly StackPanel preview=new(){Spacing=10};
+    private readonly StackPanel editor=new(){Spacing=10};
+    private readonly Image coverPreview=new(){Height=160,Stretch=Stretch.Uniform};
+    private Bitmap? coverBitmap;
+    private string? cover,icon,checkout;
+    private readonly TextBlock coverLabel=new(){Text="No cover selected"},iconLabel=new(){Text="No icon selected"};
+    private readonly Dictionary<string,(TextBox Path,ComboBox Mode)> rows=new();
+    private readonly CheckBox en=new(){Content="English",IsChecked=true},es=new(){Content="Español"},ja=new(){Content="日本語"};
+    private readonly CheckBox win=new(){Content="Windows x64",IsChecked=true},linux=new(){Content="Linux / Steam Deck",IsChecked=true};
+    private readonly Button check=new(){Content="⟳ Check GitHub"},update=new(){Content="↓ Update from Git",IsEnabled=false},build=new(){Content="Generate collection package"},discover=new(){Content="Find Master Duel"};
     private bool busy;
     public CreatorWindow()
     {
-        Title = "VCVH Installer Builder v0.3.0";
-        Width = 760; Height = 520; MinWidth = 540; MinHeight = 400;
-        var root = new StackPanel { Margin = new Thickness(24), Spacing = 14 };
-        var header = new DockPanel { LastChildFill = true };
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        actions.Children.Add(check); actions.Children.Add(update);
-        DockPanel.SetDock(actions,Dock.Right); header.Children.Add(actions);
-        header.Children.Add(new TextBlock { Text = "VCVH CREATOR", FontSize = 22, VerticalAlignment = VerticalAlignment.Center });
-        root.Children.Add(header);
-        root.Children.Add(new TextBlock { Text = "Development preview · Source checkout updates · Offline collection packaging", TextWrapping = Avalonia.Media.TextWrapping.Wrap });
-        root.Children.Add(new TextBlock { Text = "Collection configuration" });
-        root.Children.Add(config);
-        root.Children.Add(new TextBlock { Text = "Intermediate package output" });
-        root.Children.Add(output);
-        root.Children.Add(build); root.Children.Add(discover);
-        root.Children.Add(new TextBlock { Text = "Status", FontWeight = Avalonia.Media.FontWeight.Bold });
-        root.Children.Add(status);
-        Content = new ScrollViewer { Content = root };
-        check.Click += async (_,_) => await Work(async () =>
+        Title="VCVH Installer Builder v0.4.0"; Width=1140; Height=800; MinWidth=800; MinHeight=550;
+        var main=new DockPanel{Margin=new Thickness(18)};
+        var header=new DockPanel{Margin=new Thickness(0,0,0,12)};
+        var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
+        actions.Children.Add(check);actions.Children.Add(update);
+        DockPanel.SetDock(actions,Dock.Right);header.Children.Add(actions);
+        header.Children.Add(new TextBlock{Text="VCVH  /  INSTALLER BUILDER",FontSize=22,FontWeight=FontWeight.Bold});
+        DockPanel.SetDock(header,Dock.Top);main.Children.Add(header);
+        var footer=new StackPanel{Spacing=6,Margin=new Thickness(0,12,0,0)};
+        footer.Children.Add(status);footer.Children.Add(build);
+        DockPanel.SetDock(footer,Dock.Bottom);main.Children.Add(footer);
+        var grid=new Grid{ColumnDefinitions=new ColumnDefinitions("3*,2*")};
+        grid.Children.Add(new ScrollViewer{Content=editor,Margin=new Thickness(0,0,16,0)});
+        var right=new ScrollViewer{Content=preview};
+        Grid.SetColumn(right,1);grid.Children.Add(right);main.Children.Add(grid);Content=main;
+        Section("Collection information");
+        editor.Children.Add(Field("Collection name",name));editor.Children.Add(Field("Version",version));
+        editor.Children.Add(Field("Edition",variant));editor.Children.Add(Field("Region (not validated yet)",region));
+        Section("Branding");
+        editor.Children.Add(BrandRow("Choose cover",coverLabel,async ()=>
         {
-            checkout = GitUpdater.FindCheckout() ?? throw new InvalidOperationException("Run the Builder from a cloned repository. ZIP downloads cannot update through Git.");
-            var result = await GitUpdater.CheckAsync(checkout);
-            status.Text = result.Message + "\nLocal: " + result.LocalCommit[..12] + "  Remote: " + result.RemoteCommit[..12];
-            update.IsEnabled = result.UpdateAvailable;
-        });
-        update.Click += async (_,_) => await Work(async () =>
+            var path=await Pick("Cover image",new[]{"*.png","*.jpg","*.jpeg"});
+            if(path==null)return;
+            var bitmap=new Bitmap(path);coverBitmap?.Dispose();coverBitmap=bitmap;coverPreview.Source=bitmap;
+            cover=path;coverLabel.Text=System.IO.Path.GetFileName(path);Refresh();
+        },()=>{cover=null;coverPreview.Source=null;coverBitmap?.Dispose();coverBitmap=null;coverLabel.Text="No cover selected";Refresh();}));
+        editor.Children.Add(BrandRow("Choose installer icon",iconLabel,async ()=>
         {
-            if (checkout == null) return;
-            status.Text = await GitUpdater.UpdateAsync(checkout);
-        });
-        build.Click += async (_,_) => await Work(async () =>
+            var path=await Pick("Installer icon",new[]{"*.ico","*.png"});
+            if(path==null)return;icon=path;iconLabel.Text=System.IO.Path.GetFileName(path);
+        },()=>{icon=null;iconLabel.Text="No icon selected";}));
+        Section("Collection contents");
+        editor.Children.Add(new TextBlock{Text="Empty categories are never exported. Cosmetic ZIP support is experimental.",TextWrapping=TextWrapping.Wrap});
+        foreach(var def in ComponentCatalog.All) AddComponent(def);
+        Section("README / credits");editor.Children.Add(readme);
+        Section("Languages (package metadata)");editor.Children.Add(en);editor.Children.Add(es);editor.Children.Add(ja);
+        Section("Target platforms (package metadata)");editor.Children.Add(win);editor.Children.Add(linux);
+        editor.Children.Add(discover);
+        name.TextChanged+=(_,_)=>Refresh();version.TextChanged+=(_,_)=>Refresh();variant.SelectionChanged+=(_,_)=>Refresh();
+        readme.TextChanged+=(_,_)=>Refresh();
+        check.Click+=async (_,_)=>await Work(async ()=>
         {
-            string input = config.Text ?? "", destination = output.Text ?? "";
-            await Task.Run(() => CollectionBuilder.Build(input,destination));
-            status.Text = "Intermediate package created. This is not a game installer.";
+            checkout=GitUpdater.FindCheckout()??throw new InvalidOperationException("Local Git clone required.");
+            var state=await GitUpdater.CheckAsync(checkout);status.Text=state.Message;update.IsEnabled=state.UpdateAvailable;
         });
-        discover.Click += async (_,_) => await Work(async () =>
+        update.Click+=async (_,_)=>await Work(async ()=>{if(checkout!=null)status.Text=await GitUpdater.UpdateAsync(checkout);});
+        discover.Click+=async (_,_)=>await Work(async ()=>
         {
-            var profiles = await Task.Run(() => GameDiscovery.Discover());
-            status.Text = profiles.Count == 0 ? "No validated profile detected." :
-                string.Join("\n",profiles.Select(p => p.PlayerRoot));
+            var profiles=await Task.Run(()=>GameDiscovery.Discover());
+            status.Text=profiles.Count==0?"No validated game profile found.":string.Join("\n",profiles.Select(p=>p.PlayerRoot));
         });
+        build.Click+=async (_,_)=>await Work(async ()=>
+        {
+            var cfg=Config();
+            if(!Inputs().Any())throw new InvalidDataException("Select at least one component.");
+            var destination=await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title="Save intermediate collection package",SuggestedFileName="collection.vcvh.zip",
+                FileTypeChoices=new[]{new FilePickerFileType("VCVH collection"){Patterns=new[]{"*.vcvh.zip"}}}
+            });
+            string? path=destination?.TryGetLocalPath();if(path==null){status.Text="Cancelled.";return;}
+            await Task.Run(()=>CollectionBuilder.Build(cfg,Environment.CurrentDirectory,path));
+            status.Text="Collection package created: "+path+" — not a game installer.";
+        });
+        Closed+=(_,_)=>coverBitmap?.Dispose();Refresh();
+    }
+    private void Section(string text)=>editor.Children.Add(new TextBlock{Text=text,FontSize=17,FontWeight=FontWeight.Bold,Margin=new Thickness(0,10,0,0)});
+    private static StackPanel Field(string label,Control field)
+    {
+        var p=new StackPanel{Spacing=4};p.Children.Add(new TextBlock{Text=label});p.Children.Add(field);return p;
+    }
+    private Control BrandRow(string title,TextBlock label,Func<Task> select,Action clear)
+    {
+        var box=new StackPanel{Spacing=4};box.Children.Add(label);
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal,Spacing=6};
+        var browse=new Button{Content=title};var remove=new Button{Content="Clear"};
+        browse.Click+=async (_,_)=>await Work(select);remove.Click+=(_,_)=>clear();
+        buttons.Children.Add(browse);buttons.Children.Add(remove);box.Children.Add(buttons);return box;
+    }
+    private async Task<string?> Pick(string title,string[] patterns)
+    {
+        var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title=title,AllowMultiple=false,
+            FileTypeFilter=new[]{new FilePickerFileType(title){Patterns=patterns}}});
+        return files.FirstOrDefault()?.TryGetLocalPath();
+    }
+    private void AddComponent(ComponentDefinition def)
+    {
+        var path=new TextBox{Watermark="No file selected",IsReadOnly=true};
+        var mode=new ComboBox{ItemsSource=new[]{"Required","Optional — enabled","Optional — disabled"},SelectedIndex=def.Id=="cards"?0:1};
+        rows.Add(def.Id,(path,mode));
+        var row=new StackPanel{Spacing=4};row.Children.Add(new TextBlock{Text=def.Label,FontWeight=FontWeight.SemiBold});row.Children.Add(path);
+        var controls=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
+        var browse=new Button{Content="Browse…"};var clear=new Button{Content="Clear"};
+        controls.Children.Add(browse);controls.Children.Add(clear);controls.Children.Add(mode);row.Children.Add(controls);
+        editor.Children.Add(row);
+        browse.Click+=async (_,_)=>await Work(async ()=>
+        {
+            string? chosen=await Pick(def.Label,new[]{"*"+def.Extension});if(chosen!=null)path.Text=chosen;
+        });
+        clear.Click+=(_,_)=>path.Text="";
+        path.TextChanged+=(_,_)=>Refresh();mode.SelectionChanged+=(_,_)=>Refresh();
+    }
+    private ComponentInput[] Inputs()=>rows.Where(x=>!string.IsNullOrWhiteSpace(x.Value.Path.Text))
+        .Select(x=>new ComponentInput(x.Key,x.Value.Path.Text!,x.Value.Mode.SelectedIndex switch{0=>"required",2=>"optional-off",_=>"optional-on"})).ToArray();
+    private CollectionConfig Config()
+    {
+        var inputs=Inputs();var cards=inputs.FirstOrDefault(x=>x.Id=="cards");var anim=inputs.FirstOrDefault(x=>x.Id=="animations");
+        return new CollectionConfig{Name=name.Text??"",Version=version.Text??"",Variant=(string)variant.SelectedItem!,Region=(string)region.SelectedItem!,
+            Overframes=cards?.Source,CardsMode=cards?.Mode??"required",Animations=anim?.Source,AnimationsOptional=anim?.Mode!="required",
+            InstallAnimationsByDefault=anim?.Mode!="optional-off",Cosmetics=inputs.Where(x=>x.Id is not ("cards" or "animations")).ToList(),
+            Cover=cover,Icon=icon,ReadmeText=readme.Text,Languages=new[]{(en,"en"),(es,"es"),(ja,"ja")}.Where(x=>x.Item1.IsChecked==true).Select(x=>x.Item2).ToArray(),
+            Platforms=new[]{(win,"win-x64"),(linux,"linux-x64")}.Where(x=>x.Item1.IsChecked==true).Select(x=>x.Item2).ToArray()};
+    }
+    private void Refresh()
+    {
+        preview.Children.Clear();
+        preview.Children.Add(new TextBlock{Text="PUBLIC WIZARD / LIVE PREVIEW",FontSize=16,FontWeight=FontWeight.Bold});
+        if(cover!=null)preview.Children.Add(coverPreview);
+        preview.Children.Add(new TextBlock{Text=string.IsNullOrWhiteSpace(name.Text)?"Your collection":name.Text,FontSize=25,TextWrapping=TextWrapping.Wrap});
+        preview.Children.Add(new TextBlock{Text=$"Version {version.Text} · {variant.SelectedItem}"});
+        var choices=ComponentCatalog.Choices(Inputs());
+        if(choices.Length==0)preview.Children.Add(new TextBlock{Text="No content selected",TextWrapping=TextWrapping.Wrap});
+        else
+        {
+            preview.Children.Add(new TextBlock{Text=ComponentCatalog.ShowSelection(choices)?"Select components":"Included components",FontWeight=FontWeight.Bold});
+            foreach(var choice in choices)
+                preview.Children.Add(new CheckBox{Content=choice.Label+(choice.Mode=="required"?" (required)":""),IsChecked=choice.Mode!="optional-off",IsEnabled=choice.Mode!="required"});
+            preview.Children.Add(new TextBlock{Text="Game location → Review → Install → Finish",TextWrapping=TextWrapping.Wrap});
+        }
+        if(!string.IsNullOrWhiteSpace(readme.Text))
+        {
+            preview.Children.Add(new TextBlock{Text="Finish / README",FontWeight=FontWeight.Bold});
+            preview.Children.Add(new TextBlock{Text=readme.Text,TextWrapping=TextWrapping.Wrap});
+        }
+        preview.Children.Add(new TextBlock{Text="Preview only. No public installer executable or live installation is enabled.",TextWrapping=TextWrapping.Wrap});
+        if(!busy)build.IsEnabled=choices.Length>0;
     }
     private async Task Work(Func<Task> action)
     {
-        if (busy) return;
-        busy = true;
-        check.IsEnabled = update.IsEnabled = build.IsEnabled = discover.IsEnabled = false;
-        status.Text = "Working…";
-        try { await action(); }
-        catch (Exception ex) { status.Text = ex.Message; }
-        finally { busy = false; check.IsEnabled = build.IsEnabled = discover.IsEnabled = true; }
+        if(busy)return;busy=true;editor.IsEnabled=check.IsEnabled=update.IsEnabled=build.IsEnabled=false;
+        status.Text="Working…";
+        try{await action();}catch(Exception ex){status.Text=ex.Message;}
+        finally{busy=false;editor.IsEnabled=check.IsEnabled=true;Refresh();}
     }
 }

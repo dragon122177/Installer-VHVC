@@ -19,6 +19,11 @@ public sealed class CollectionConfig
     public string? Cover { get; set; }
     public string? Icon { get; set; }
     public string? Readme { get; set; }
+    public string? ReadmeText { get; set; }
+    public string CardsMode { get; set; } = "required";
+    public List<ComponentInput> Cosmetics { get; set; } = new();
+    public string[] Languages { get; set; } = new[]{"en"};
+    public string[] Platforms { get; set; } = new[]{"win-x64","linux-x64"};
 }
 
 public sealed record CardArt(int CardId, string Name, int? ArtId, int? OverframeBaseId,
@@ -249,12 +254,21 @@ public static class CollectionBuilder
         PackageRules.Require(new FileInfo(configFile).Length <= 1024 * 1024, "Configuration too large.");
         var config = JsonSerializer.Deserialize<CollectionConfig>(File.ReadAllText(configFile), PackageRules.Json)
             ?? throw new InvalidDataException("Missing configuration.");
+        Build(config,Path.GetDirectoryName(configFile)!,outputPath);
+    }
+    public static void Build(CollectionConfig config,string baseDirectory,string outputPath)
+    {
         PackageRules.Require(!string.IsNullOrWhiteSpace(config.Name) && config.Name.Length <= 200 &&
             !string.IsNullOrWhiteSpace(config.Version) && config.Version.Length <= 64, "Name and version are required.");
         PackageRules.Require(config.Variant is "SFW" or "NSFW", "Variant must be SFW or NSFW.");
         PackageRules.Require(config.Region is "universal" or "tcg" or "ocg", "Invalid region.");
-        PackageRules.Require(config.Overframes is not null || config.Animations is not null, "No content selected.");
-        string Resolve(string p) => Path.GetFullPath(p, Path.GetDirectoryName(configFile)!);
+        PackageRules.Require(config.Overframes is not null || config.Animations is not null || config.Cosmetics.Count>0, "No content selected.");
+        PackageRules.Require(ComponentCatalog.ValidMode(config.CardsMode),"Invalid cards mode.");
+        PackageRules.Require(config.Languages.Length>0 && config.Languages.Distinct().Count()==config.Languages.Length && config.Languages.All(x=>x is "en" or "es" or "ja"),"Invalid languages.");
+        PackageRules.Require(config.Platforms.Length>0 && config.Platforms.Distinct().Count()==config.Platforms.Length && config.Platforms.All(x=>x is "win-x64" or "linux-x64"),"Invalid platforms.");
+        PackageRules.Require(config.Cosmetics.All(x=>x.Id is not ("cards" or "animations") && !string.IsNullOrWhiteSpace(x.Source)),"Invalid cosmetic component.");
+        var choices=ComponentCatalog.Choices(config.Cosmetics);
+        string Resolve(string p) => Path.GetFullPath(p, Path.GetFullPath(baseDirectory));
         using var overframes = config.Overframes is null ? null : new PublicArchive(Resolve(config.Overframes));
         using var animations = config.Animations is null ? null : new PublicArchive(Resolve(config.Animations));
         var cards = overframes?.ReadOverframes() ?? Array.Empty<CardArt>();
@@ -275,21 +289,49 @@ public static class CollectionBuilder
                     c.OverframeBaseId, c.Bundle, CopyEntry(zip, $"overframes/{c.CardId}.png", overframes!.Get(c.AppliedPng)))).ToArray();
                 var packagedAnimations = assets.Select(a => new PackagedAnimation(a.Bundle,
                     CopyEntry(zip, $"animations/{a.Bundle[..2]}/{a.Bundle}", animations!.Get(a.Source)))).ToArray();
+                var used=new HashSet<string>(cards.Where(x=>x.Bundle!=null).Select(x=>x.Bundle!).Concat(assets.Select(x=>x.Bundle)),StringComparer.OrdinalIgnoreCase);
+                var cosmeticAssets=new List<CosmeticPayload>();
+                foreach(var input in config.Cosmetics)
+                {
+                    using var source=new PublicArchive(Resolve(input.Source));
+                    foreach(var asset in source.ReadAnimations())
+                    {
+                        PackageRules.Require(used.Add(asset.Bundle),"Bundle overlap between components: "+asset.Bundle);
+                        cosmeticAssets.Add(new(input.Id,asset.Bundle,CopyEntry(zip,$"cosmetics/{input.Id}/{asset.Bundle[..2]}/{asset.Bundle}",source.Get(asset.Source))));
+                    }
+                }
+                var components=new List<ComponentChoice>();
+                if(cards.Count>0) components.Add(new("cards","Card Artwork",config.CardsMode,cards.Count));
+                if(assets.Count>0) components.Add(new("animations","Card Animations",!config.AnimationsOptional?"required":config.InstallAnimationsByDefault?"optional-on":"optional-off",assets.Count));
+                components.AddRange(choices.Select(x=>x with {Count=cosmeticAssets.Count(a=>a.Category==x.Id)}));
+                PackageRules.Require(components.Count>0,"No component payloads.");
                 var cover = AddOptional(zip, config.Cover, "branding/cover", new[]{".png",".jpg",".jpeg"}, 16*1024*1024, Resolve);
                 var icon = AddOptional(zip, config.Icon, "branding/icon", new[]{".png",".ico"}, 4*1024*1024, Resolve);
                 var readme = AddOptional(zip, config.Readme, "README", new[]{".txt",".md"}, 1024*1024, Resolve);
+                if(config.ReadmeText is not null)
+                {
+                    PackageRules.Require(config.Readme is null,"Choose a README file or text, not both.");
+                    byte[] bytes=System.Text.Encoding.UTF8.GetBytes(config.ReadmeText);
+                    PackageRules.Require(bytes.Length<=1024*1024,"README too large.");
+                    if(bytes.Length>0)
+                    {
+                        using var text=new MemoryStream(bytes);
+                        readme=Copy(zip,"README.txt",text,bytes.Length);
+                    }
+                }
                 var manifest = new
                 {
-                    formatVersion = 1, builderVersion = "0.3.0", author = "VCVH",
+                    formatVersion = 2, builderVersion = "0.4.0", author = "VCVH",
                     config.Name, config.Version, config.Variant, config.Region,
-                    animationsOptional = assets.Count > 0 && cards.Count > 0 && config.AnimationsOptional,
+                    animationsOptional = assets.Count > 0 && config.AnimationsOptional,
                     installAnimationsByDefault = assets.Count > 0 &&
-                        (cards.Count == 0 || !config.AnimationsOptional || config.InstallAnimationsByDefault),
-                    cards = packagedCards, animations = packagedAnimations, cover, icon, readme
+                        (!config.AnimationsOptional || config.InstallAnimationsByDefault),
+                    cards = packagedCards, animations = packagedAnimations, cosmetics=cosmeticAssets, components, config.Languages, config.Platforms, cover, icon, readme
                 };
                 using var manifestStream = zip.CreateEntry("manifest.json").Open();
                 JsonSerializer.Serialize(manifestStream, manifest, PackageRules.Json);
             }
+            using (var validated = new PublicArchive(temp)) { }
             File.Move(temp, output, overwrite: false);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }

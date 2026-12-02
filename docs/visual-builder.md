@@ -1,0 +1,7 @@
+# Visual Builder v0.4.0
+
+Use Start-VCVH.bat or the Creator project. Enter collection name, version, edition and region. Choose a cover, icon, optional README and any nonempty category. Each selected category can be required, optional-on or optional-off. Empty categories never appear in the preview or exported component list. A required-only collection does not need a selection step. The right panel previews labels/defaults and README; it is not a real public wizard.
+
+Build outputs formatVersion 2 intermediate ZIP with components, explicit modes, original image/bundle payload hashes, cosmetic categories, branding, languages and platforms. Legacy CLI configuration fields still work, old v1 archives remain readable by preflight. v0.3.0 readers will not read v2. Cosmetic inputs currently accept only the verified structural ZIP contract 0000/<prefix>/<bundle>; semantic categories are creator-selected, not verified game mappings. Duplicate bundle IDs across all components are rejected. No actual game writes or public executable generation are enabled. No translations are implemented yet. Icon is stored as branding, not applied to an executable.
+
+Preflight remains read-only and reports cosmetic destinations and preview-only optional card/cosmetic choices. Future installer must honor each selected component, verify full bundle dependencies and merge the gate. Regression fixtures are synthetic; actual cosmetic exports still needed.

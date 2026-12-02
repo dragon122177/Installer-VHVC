@@ -157,7 +157,7 @@ public static class Preflight
         using var stream = manifest.Open();
         using var doc = JsonDocument.Parse(stream);
         var root = doc.RootElement;
-        PackageRules.Require(root.GetProperty("formatVersion").GetInt32() == 1 &&
+        PackageRules.Require((root.GetProperty("formatVersion").GetInt32() is 1 or 2) &&
             root.GetProperty("author").GetString() == "VCVH", "Unsupported VCVH package.");
         string title = root.GetProperty("name").GetString() ?? "";
         string region = root.GetProperty("region").GetString() ?? "";
@@ -168,6 +168,8 @@ public static class Preflight
         bool selected = anims.Length > 0 && (!optional || (animations ?? root.GetProperty("installAnimationsByDefault").GetBoolean()));
         if (animations == false && anims.Length > 0 && !optional)
             throw new InvalidDataException("This package requires animations.");
+        var cosmetics = root.TryGetProperty("cosmetics",out var cosmeticList) ? cosmeticList.EnumerateArray().ToArray() : Array.Empty<JsonElement>();
+        var descriptor = root.GetProperty("formatVersion").GetInt32()==2 ? WizardDescription.Read(root) : null;
         var items = new List<PlanItem>();
         var blockers = new List<string>();
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -176,8 +178,10 @@ public static class Preflight
         if (running) blockers.Add("Close Master Duel before installing.");
         if (cards.Length > 0) blockers.Add("Overframe texture writer and shared registration merge not implemented.");
         if (selected) blockers.Add("Animation dependency and shared asset merge not implemented.");
-        if (cards.Length == 0 && anims.Length == 0) throw new InvalidDataException("Empty collection.");
+        if (cards.Length == 0 && anims.Length == 0 && cosmetics.Length==0) throw new InvalidDataException("Empty collection.");
         blockers.Add("TCG/OCG mapping not yet verified; region is informational only.");
+        if(cosmetics.Length>0) blockers.Add("Cosmetic component mappings not yet verified.");
+        if(descriptor!=null && descriptor.Components.Any(x=>x.Id!="animations" && x.Mode!="required")) blockers.Add("Optional card/cosmetic selections are preview-only in this preflight.");
         foreach (var card in cards)
         {
             int id = card.GetProperty("cardId").GetInt32();
@@ -197,6 +201,24 @@ public static class Preflight
             PackageRules.Require(PackageRules.IsBundle(bundle), "Invalid animation bundle.");
             string hash = VerifyPayload(archive, anim.GetProperty("asset"), $"animations/{bundle[..2]}/{bundle}", paths);
             if (selected) items.Add(Target(profile, used, "animation", bundle, hash));
+        }
+        foreach(var cosmetic in cosmetics)
+        {
+            string category=cosmetic.GetProperty("category").GetString()??"";
+            ComponentCatalog.Get(category);
+            PackageRules.Require(category is not ("cards" or "animations"),"Invalid cosmetic category.");
+            string bundle=cosmetic.GetProperty("bundle").GetString()??"";
+            PackageRules.Require(PackageRules.IsBundle(bundle),"Invalid cosmetic bundle.");
+            string hash=VerifyPayload(archive,cosmetic.GetProperty("asset"),$"cosmetics/{category}/{bundle[..2]}/{bundle}",paths);
+            items.Add(Target(profile,used,category,bundle,hash));
+        }
+        if(descriptor!=null)
+        {
+            var actual=new Dictionary<string,int>();
+            if(cards.Length>0) actual.Add("cards",cards.Length);
+            if(anims.Length>0) actual.Add("animations",anims.Length);
+            foreach(var group in cosmetics.GroupBy(x=>x.GetProperty("category").GetString()!)) actual.Add(group.Key,group.Count());
+            PackageRules.Require(actual.Count==descriptor.Components.Length && descriptor.Components.All(x=>actual.TryGetValue(x.Id,out int count)&&count==x.Count),"Component manifest does not match payloads.");
         }
         foreach (string key in new[]{"cover", "icon", "readme"})
         {
