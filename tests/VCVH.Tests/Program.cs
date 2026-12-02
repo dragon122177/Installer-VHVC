@@ -38,7 +38,22 @@ try
     BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(20,4),1024);
     var manifest = """{"formatVersion":1,"cards":[{"cardId":100,"name":"Synthetic card","bundle":"12345678","artId":100,"overframeBaseId":100,"appliedPng":"cards/100/applied.png","hasEditLayer":true,"editLayer":{"subjectPng":"cards/100/subject.png","subjectMaskPng":"cards/100/subject-mask.png","backgroundPng":"cards/100/background.png"}}]}""";
     Zip("cards.overframes", ("manifest.json",System.Text.Encoding.UTF8.GetBytes(manifest)), ("cards/100/applied.png",png),("cards/100/subject.png",new byte[]{1}),("cards/100/subject-mask.png",new byte[]{2}),("cards/100/background.png",new byte[]{3}),("README.txt","old readme"u8.ToArray()));
-    Zip("animations.zip", ("0000/ab/abcdef12",new byte[]{1,2,3}), ("README.txt","old readme"u8.ToArray()));
+    // Synthetic header only; deliberately not a complete Unity AssetBundle.
+    byte[] unity = new byte[64];
+    "UnityFS\0"u8.CopyTo(unity);
+    BinaryPrimitives.WriteUInt32BigEndian(unity.AsSpan(8,4),8);
+    "5.x.x\0"u8.CopyTo(unity.AsSpan(12));
+    "6000.3.18f1\0"u8.CopyTo(unity.AsSpan(18));
+    BinaryPrimitives.WriteUInt64BigEndian(unity.AsSpan(30,8),(ulong)unity.Length);
+    BinaryPrimitives.WriteUInt32BigEndian(unity.AsSpan(38,4),4);
+    BinaryPrimitives.WriteUInt32BigEndian(unity.AsSpan(42,4),8);
+    Zip("animations.zip", ("0000/ab/abcdef12",unity), ("Installation.txt","old readme"u8.ToArray()));
+    Zip("bad-header.zip", ("0000/ab/abcdef12",new byte[]{1,2,3}));
+    Reject(() => { using var a = new PublicArchive(Path.Combine(root,"bad-header.zip")); a.ReadAnimations(); }, "reject truncated UnityFS header");
+    byte[] wrongSize = (byte[])unity.Clone();
+    BinaryPrimitives.WriteUInt64BigEndian(wrongSize.AsSpan(30,8),999);
+    Zip("bad-size.zip", ("0000/ab/abcdef12",wrongSize));
+    Reject(() => { using var a = new PublicArchive(Path.Combine(root,"bad-size.zip")); a.ReadAnimations(); }, "reject mismatched UnityFS size");
     Zip("traversal.zip", ("../bad",new byte[]{1}));
     Reject(() => { using var a = new PublicArchive(Path.Combine(root,"traversal.zip")); }, "reject traversal");
     Zip("duplicate.zip", ("0000/ab/abcdef12",new byte[]{1}), ("0000/AB/ABCDEF12",new byte[]{2}));
@@ -62,6 +77,9 @@ try
         using var doc = JsonDocument.Parse(m);
         Check(!doc.RootElement.GetProperty("installAnimationsByDefault").GetBoolean(), "optional animation default retained");
         Check(zip.Entries.Count == 4, "only final assets, custom README and manifest");
+        Check(zip.GetEntry("Installation.txt") is null, "exclude old installation instructions");
+        using var animation = zip.GetEntry("animations/ab/abcdef12")!.Open();
+        Check(SHA256.HashData(animation).SequenceEqual(SHA256.HashData(unity)), "animation bytes unchanged");
         Check(!zip.Entries.Any(e => e.FullName.Contains("subject") || e.FullName.Contains("background")), "exclude editable layers");
         Check(doc.RootElement.GetProperty("cards")[0].GetProperty("overframeBaseId").GetInt32() == 100, "preserve base art id");
         using var art = zip.GetEntry("overframes/100.png")!.Open();
@@ -70,7 +88,7 @@ try
         Check(declared == Convert.ToHexString(SHA256.HashData(png)).ToLowerInvariant(), "payload hash matches");
     }
     Reject(() => CollectionBuilder.Build(configPath,output),"no overwrite");
-    Zip("overlap.zip",("0000/12/12345678",new byte[]{1}));
+    Zip("overlap.zip",("0000/12/12345678",unity));
     config.Animations="overlap.zip";
     File.WriteAllText(configPath,JsonSerializer.Serialize(config,PackageRules.Json));
     Reject(() => CollectionBuilder.Build(configPath,Path.Combine(root,"blocked.zip")),"reject overlapping asset IDs");

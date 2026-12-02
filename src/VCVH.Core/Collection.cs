@@ -154,8 +154,8 @@ public sealed class PublicArchive : IDisposable
 
     public IReadOnlyList<AnimationAsset> ReadAnimations()
     {
-        // Initial public ZIP contract: 0000/ab/abcdef12, optionally under one wrapper path.
-        // Do not infer or install unrecognized files; validate real exports before widening this contract.
+        // Public animation ZIP contract verified against a creator export: 0000/ab/abcdef12.
+        // Instructions outside the asset root are intentionally not packaged.
         var roots = entries.Keys.Select(name => name.Split('/'))
             .Where(p => p.Length >= 3 && p[^3] == "0000")
             .Select(p => string.Join("/", p.Take(p.Length - 2)))
@@ -172,10 +172,51 @@ public sealed class PublicArchive : IDisposable
                 $"Unexpected animation asset path: {name}");
             var bundle = relative[1].ToLowerInvariant();
             PackageRules.Require(seen.Add(bundle) && Get(name).Length > 0, $"Invalid or duplicate animation asset: {name}");
+            ValidateUnityFsHeader(Get(name));
             assets.Add(new(bundle, name));
         }
         PackageRules.Require(assets.Count > 0, "No animation assets found.");
         return assets.OrderBy(a => a.Bundle, StringComparer.Ordinal).ToArray();
+    }
+
+    private static void ValidateUnityFsHeader(ZipArchiveEntry entry)
+    {
+        using var stream = entry.Open();
+        try
+        {
+            Span<byte> magic = stackalloc byte[8];
+            stream.ReadExactly(magic);
+            PackageRules.Require(magic.SequenceEqual("UnityFS\0"u8), $"Not a UnityFS bundle: {entry.FullName}");
+            Span<byte> version = stackalloc byte[4];
+            stream.ReadExactly(version);
+            uint format = BinaryPrimitives.ReadUInt32BigEndian(version);
+            PackageRules.Require(format is 6 or 7 or 8, $"Unsupported UnityFS header version: {format}");
+            ReadHeaderString(stream);
+            ReadHeaderString(stream);
+            Span<byte> sizes = stackalloc byte[20];
+            stream.ReadExactly(sizes);
+            ulong declared = BinaryPrimitives.ReadUInt64BigEndian(sizes[..8]);
+            uint compressed = BinaryPrimitives.ReadUInt32BigEndian(sizes[8..12]);
+            uint uncompressed = BinaryPrimitives.ReadUInt32BigEndian(sizes[12..16]);
+            PackageRules.Require(declared == (ulong)entry.Length && compressed > 0 &&
+                compressed < declared && uncompressed > 0, $"Invalid UnityFS sizes: {entry.FullName}");
+        }
+        catch (EndOfStreamException ex)
+        {
+            throw new InvalidDataException($"Truncated UnityFS header: {entry.FullName}", ex);
+        }
+        // A header check is not validation of Unity objects or shared asset compatibility.
+    }
+
+    private static void ReadHeaderString(Stream stream)
+    {
+        for (int i = 0; i < 256; i++)
+        {
+            int value = stream.ReadByte();
+            if (value < 0) throw new EndOfStreamException();
+            if (value == 0) return;
+        }
+        throw new InvalidDataException("Invalid UnityFS header string.");
     }
 
     private static string? OptionalString(JsonElement e, string key) =>
