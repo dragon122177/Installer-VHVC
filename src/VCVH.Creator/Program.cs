@@ -43,6 +43,8 @@ public sealed class CreatorWindow : Window
     private readonly CheckBox win=new(){Content="Windows x64",IsChecked=true},linux=new(){Content="Linux / Steam Deck",IsChecked=true};
     private readonly Button check=new(){Content="⟳ Check GitHub"},update=new(){Content="↓ Update from Git",IsEnabled=false},build=new(){Content="Generate collection package"},discover=new(){Content="Find Master Duel"};
     private bool busy;
+    private string? lastPackage;
+    private readonly Button generatePreview=new(){Content="Generate preview executable (EXE / Linux)",IsEnabled=false};
     public CreatorWindow()
     {
         Title="VCVH Installer Builder v0.4.0"; Width=1140; Height=800; MinWidth=800; MinHeight=550;
@@ -54,7 +56,7 @@ public sealed class CreatorWindow : Window
         header.Children.Add(new TextBlock{Text="VCVH  /  INSTALLER BUILDER",FontSize=22,FontWeight=FontWeight.Bold});
         DockPanel.SetDock(header,Dock.Top);main.Children.Add(header);
         var footer=new StackPanel{Spacing=6,Margin=new Thickness(0,12,0,0)};
-        footer.Children.Add(status);footer.Children.Add(build);
+        footer.Children.Add(status);footer.Children.Add(build);footer.Children.Add(generatePreview);
         DockPanel.SetDock(footer,Dock.Bottom);main.Children.Add(footer);
         var grid=new Grid{ColumnDefinitions=new ColumnDefinitions("3*,2*")};
         grid.Children.Add(new ScrollViewer{Content=editor,Margin=new Thickness(0,0,16,0)});
@@ -107,7 +109,18 @@ public sealed class CreatorWindow : Window
             });
             string? path=destination?.TryGetLocalPath();if(path==null){status.Text="Cancelled.";return;}
             await Task.Run(()=>CollectionBuilder.Build(cfg,Environment.CurrentDirectory,path));
+            lastPackage=path;
             status.Text="Collection package created: "+path+" — not a game installer.";
+        });
+        generatePreview.Click+=async (_,_)=>await Work(async ()=>
+        {
+            if(lastPackage==null)return;
+            var folders=await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions{Title="Choose preview build output folder",AllowMultiple=false});
+            string? path=folders.FirstOrDefault()?.TryGetLocalPath();
+            if(path==null){status.Text="Cancelled.";return;}
+            status.Text="Building standalone development preview. No game writes.";
+            var outputs=await PreviewPublisher.PublishAsync(lastPackage,path);
+            status.Text="Preview builds:\n"+string.Join("\n",outputs);
         });
         Closed+=(_,_)=>coverBitmap?.Dispose();Refresh();
     }
@@ -179,12 +192,12 @@ public sealed class CreatorWindow : Window
             preview.Children.Add(new TextBlock{Text="Finish / README",FontWeight=FontWeight.Bold});
             preview.Children.Add(new TextBlock{Text=readme.Text,TextWrapping=TextWrapping.Wrap});
         }
-        preview.Children.Add(new TextBlock{Text="Preview only. No public installer executable or live installation is enabled.",TextWrapping=TextWrapping.Wrap});
-        if(!busy)build.IsEnabled=choices.Length>0;
+        preview.Children.Add(new TextBlock{Text="Preview only. Standalone preview executable generation is available after packaging; live installation is disabled.",TextWrapping=TextWrapping.Wrap});
+        if(!busy){build.IsEnabled=choices.Length>0;generatePreview.IsEnabled=lastPackage!=null;}
     }
     private async Task Work(Func<Task> action)
     {
-        if(busy)return;busy=true;editor.IsEnabled=check.IsEnabled=update.IsEnabled=build.IsEnabled=false;
+        if(busy)return;busy=true;editor.IsEnabled=check.IsEnabled=update.IsEnabled=build.IsEnabled=generatePreview.IsEnabled=false;
         status.Text="Working…";
         try{await action();}catch(Exception ex){status.Text=ex.Message;}
         finally{busy=false;editor.IsEnabled=check.IsEnabled=true;Refresh();}

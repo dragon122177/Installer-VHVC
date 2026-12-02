@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Version>0.4.0</Version>
+    <AssemblyName>VCVH.CollectionPreview</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../VCVH.Core/VCVH.Core.csproj" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.12" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.12" />
+    <EmbeddedResource Include="$(CollectionPackage)" LogicalName="VCVH.Collection.zip" Condition="'$(CollectionPackage)' != ''" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(CollectionIcon)' != '' and '$(RuntimeIdentifier)' == 'win-x64'">
+    <ApplicationIcon>$(CollectionIcon)</ApplicationIcon>
+  </PropertyGroup>
+</Project>

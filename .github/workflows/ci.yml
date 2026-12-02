@@ -19,6 +19,7 @@ jobs:
           dotnet-version: '8.0.x'
       - run: dotnet build src/VCVH.Builder --configuration Release
       - run: dotnet build src/VCVH.Creator --configuration Release
+      - run: dotnet build src/VCVH.CollectionPreview --configuration Release
       - run: dotnet run --project tests/VCVH.Tests --configuration Release
 
       - name: Publish portable Creator
