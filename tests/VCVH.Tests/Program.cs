@@ -1,0 +1,79 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
+using VCVH.Core;
+
+var root = Path.Combine(Path.GetTempPath(), "vcvh-tests-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(root);
+try
+{
+    int passed = 0;
+    void Check(bool ok, string name)
+    {
+        if (!ok) throw new Exception("FAIL: " + name);
+        passed++;
+        Console.WriteLine("PASS: " + name);
+    }
+    void Reject(Action action, string name)
+    {
+        try { action(); }
+        catch (InvalidDataException) { Check(true, name); return; }
+        throw new Exception("FAIL: did not reject " + name);
+    }
+    void Zip(string name, params (string Path, byte[] Bytes)[] entries)
+    {
+        using var zip = ZipFile.Open(Path.Combine(root, name), ZipArchiveMode.Create);
+        foreach (var entry in entries)
+        {
+            using var s = zip.CreateEntry(entry.Path).Open();
+            s.Write(entry.Bytes);
+        }
+    }
+    byte[] png = new byte[33]; // Synthetic IHDR header; not a decodable PNG.
+    new byte[]{137,80,78,71,13,10,26,10}.CopyTo(png,0);
+    BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(8,4),13);
+    "IHDR"u8.CopyTo(png.AsSpan(12,4));
+    BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(16,4),704);
+    BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(20,4),1024);
+    var manifest = """{"formatVersion":1,"cards":[{"cardId":100,"name":"Synthetic card","bundle":"12345678","artId":100,"appliedPng":"cards/100/applied.png"}]}""";
+    Zip("cards.overframes", ("manifest.json",System.Text.Encoding.UTF8.GetBytes(manifest)), ("cards/100/applied.png",png),("README.txt","old readme"u8.ToArray()));
+    Zip("animations.zip", ("0000/ab/abcdef12",new byte[]{1,2,3}), ("README.txt","old readme"u8.ToArray()));
+    Zip("traversal.zip", ("../bad",new byte[]{1}));
+    Reject(() => { using var a = new PublicArchive(Path.Combine(root,"traversal.zip")); }, "reject traversal");
+    Zip("duplicate.zip", ("0000/ab/abcdef12",new byte[]{1}), ("0000/AB/ABCDEF12",new byte[]{2}));
+    Reject(() => { using var a = new PublicArchive(Path.Combine(root,"duplicate.zip")); }, "reject case-insensitive duplicates");
+    Zip("unknown.zip", ("0000/ab/abcdef12",new byte[]{1}), ("0000/notes.txt",new byte[]{1}));
+    Reject(() => { using var a = new PublicArchive(Path.Combine(root,"unknown.zip")); a.ReadAnimations(); }, "reject unknown asset layout");
+    using (var a = new PublicArchive(Path.Combine(root,"cards.overframes")))
+        Check(a.ReadOverframes().Single().CardId == 100, "read final canvas and card id");
+    using (var a = new PublicArchive(Path.Combine(root,"animations.zip")))
+        Check(a.ReadAnimations().Single().Bundle == "abcdef12", "read animation bundle id");
+    File.WriteAllText(Path.Combine(root,"notes.txt"),"VCVH custom notes");
+    var config = new CollectionConfig { Name="Synthetic", Overframes="cards.overframes", Animations="animations.zip",
+        Readme="notes.txt", InstallAnimationsByDefault=false };
+    var configPath = Path.Combine(root,"config.json");
+    File.WriteAllText(configPath,JsonSerializer.Serialize(config,PackageRules.Json));
+    var output = Path.Combine(root,"output.vcvh.zip");
+    CollectionBuilder.Build(configPath,output);
+    using (var zip = ZipFile.OpenRead(output))
+    {
+        using var m = zip.GetEntry("manifest.json")!.Open();
+        using var doc = JsonDocument.Parse(m);
+        Check(!doc.RootElement.GetProperty("installAnimationsByDefault").GetBoolean(), "optional animation default retained");
+        Check(zip.Entries.Count == 4, "only final assets, custom README and manifest");
+        using var art = zip.GetEntry("overframes/100.png")!.Open();
+        Check(SHA256.HashData(art).SequenceEqual(SHA256.HashData(png)), "PNG bytes unchanged");
+        var declared = doc.RootElement.GetProperty("cards")[0].GetProperty("image").GetProperty("sha256").GetString();
+        Check(declared == Convert.ToHexString(SHA256.HashData(png)).ToLowerInvariant(), "payload hash matches");
+    }
+    Reject(() => CollectionBuilder.Build(configPath,output),"no overwrite");
+    Zip("overlap.zip",("0000/12/12345678",new byte[]{1}));
+    config.Animations="overlap.zip";
+    File.WriteAllText(configPath,JsonSerializer.Serialize(config,PackageRules.Json));
+    Reject(() => CollectionBuilder.Build(configPath,Path.Combine(root,"blocked.zip")),"reject overlapping asset IDs");
+    Check(!File.Exists(Path.Combine(root,"blocked.zip")), "no partial output");
+    Console.WriteLine($"{passed} checks passed.");
+    return 0;
+}
+finally { Directory.Delete(root,true); }

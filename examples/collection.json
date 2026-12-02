@@ -1,0 +1,13 @@
+{
+  "name": "Example VCVH collection",
+  "version": "1.0.0",
+  "variant": "SFW",
+  "region": "universal",
+  "overframes": "collection.overframes",
+  "animations": "animations.zip",
+  "animationsOptional": true,
+  "installAnimationsByDefault": true,
+  "cover": "cover.png",
+  "icon": "icon.ico",
+  "readme": "README.txt"
+}
