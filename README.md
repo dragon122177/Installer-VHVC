@@ -2,7 +2,7 @@
 
 Independent collection packaging and installation project for VCVH mods for Yu-Gi-Oh! Master Duel.
 
-**Status: v0.2.0 read-only preflight — not a game installer yet.** The current milestone is deliberately read-only with respect to the game.
+**Status: v0.2.1 Creator preview and Git updater — not a game installer yet.** The current milestone is deliberately read-only with respect to the game.
 
 ## Product architecture
 
@@ -10,7 +10,7 @@ Independent collection packaging and installation project for VCVH mods for Yu-G
 - **Collection Installer:** a disposable, offline wizard (Next / Next / Install / Finish), not a mod editor or a resident manager. Windows x64 and Linux x64 / Steam Deck are target platforms; platform support is not yet verified.
 - **Shared core:** archive validation, content manifest, game-path discovery, preflight, transactional writes, backups and independent receipts.
 
-The current implementation is a .NET 8 command-line package builder, archive validator, Steam discovery and read-only preflight tool. GUI and executable generation are future milestones. No artwork, third-party editor code, databases or game assets are included in this repository. The project is not affiliated with Konami or AmidoriA.
+The current implementation is a .NET 8 command-line package builder, archive validator, Steam discovery and read-only preflight tool. A preliminary Avalonia Creator window now provides JSON-based packaging, game discovery, and explicit Git check/update controls. Full graphical collection authoring and installer executable generation remain future milestones. No artwork, third-party editor code, databases or game assets are included in this repository. The project is not affiliated with Konami or AmidoriA.
 
 ## Development
 
@@ -30,6 +30,21 @@ Preflight checks payload hashes (including unchecked animations), reports destin
 See [configuration example](examples/collection.json) and [design and release gates](docs/architecture.md).
 
 The builder's output is an intermediate collection archive, **not an executable installer**. It never writes to Master Duel. It does not edit images, use private authoring files or copy old READMEs into game directories.
+
+## Creator desktop and source updates
+
+Clone this repository using Git, install the .NET 8 SDK, and run from its root:
+
+    dotnet run --project src/VCVH.Creator
+
+Use the refresh icon / Check GitHub button, then Update from Git if offered. Alternatively:
+
+    dotnet run --project src/VCVH.Builder -- git-update check
+    dotnet run --project src/VCVH.Builder -- git-update apply
+
+The updater operates on a clean main source checkout of this exact repository. It only fast-forwards, refuses local edits or divergent history, and protects ignored files from being overwritten by merge. It never force-resets, changes the game, replaces a running binary or executes newly downloaded code automatically. After updating, close and relaunch via dotnet run to rebuild. Downloaded ZIP copies and standalone binaries are not currently supported by the updater. No update networking will be included in the public collection installer.
+
+Keep collection inputs, custom settings and outputs outside the Git checkout as an additional safeguard. See [update notes](docs/git-updates.md).
 
 ## Compatibility
 

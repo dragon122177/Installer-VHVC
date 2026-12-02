@@ -37,7 +37,17 @@ try
         Console.WriteLine(JsonSerializer.Serialize(Preflight.Inspect(args[1], args[2], animations), PackageRules.Json));
         return 0; // Report generated; CanInstall remains false.
     }
-    Console.Error.WriteLine("Usage: inspect overframes|animations <file> OR build <config.json> <output.vcvh.zip> OR discover OR preflight <package.vcvh.zip> <player-folder> [--with-animations|--without-animations]");
+    if (args.Length == 2 && args[0] == "git-update")
+    {
+        string checkout = GitUpdater.FindCheckout() ?? throw new InvalidOperationException("Local Git checkout required.");
+        if (args[1] == "check")
+            Console.WriteLine(JsonSerializer.Serialize(await GitUpdater.CheckAsync(checkout),PackageRules.Json));
+        else if (args[1] == "apply")
+            Console.WriteLine(await GitUpdater.UpdateAsync(checkout));
+        else throw new ArgumentException("Use check or apply.");
+        return 0;
+    }
+    Console.Error.WriteLine("Usage: inspect overframes|animations <file> OR build <config.json> <output.vcvh.zip> OR discover OR preflight <package.vcvh.zip> <player-folder> [--with-animations|--without-animations] OR git-update check|apply");
     return 2;
 }
 catch (Exception error)

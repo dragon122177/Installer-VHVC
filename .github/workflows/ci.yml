@@ -18,4 +18,5 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - run: dotnet build src/VCVH.Builder --configuration Release
+      - run: dotnet build src/VCVH.Creator --configuration Release
       - run: dotnet run --project tests/VCVH.Tests --configuration Release

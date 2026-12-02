@@ -30,6 +30,10 @@ try
             s.Write(entry.Bytes);
         }
     }
+    string sha = new string('a',40);
+    Check(GitUpdater.ParseRemoteHead(sha + "\trefs/heads/main\n") == sha, "parse valid Git remote main");
+    Reject(() => GitUpdater.ParseRemoteHead(sha + "\trefs/heads/other"), "reject unexpected branch");
+    Reject(() => GitUpdater.ParseRemoteHead("not-a-sha\trefs/heads/main"), "reject invalid Git SHA");
     byte[] png = new byte[33]; // Synthetic IHDR header; not a decodable PNG.
     new byte[]{137,80,78,71,13,10,26,10}.CopyTo(png,0);
     BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(8,4),13);
