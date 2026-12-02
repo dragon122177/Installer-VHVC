@@ -41,13 +41,13 @@ public sealed class CreatorWindow : Window
     private readonly Dictionary<string,(TextBox Path,ComboBox Mode)> rows=new();
     private readonly CheckBox en=new(){Content="English",IsChecked=true},es=new(){Content="Español"},ja=new(){Content="日本語"};
     private readonly CheckBox win=new(){Content="Windows x64",IsChecked=true},linux=new(){Content="Linux / Steam Deck",IsChecked=true};
-    private readonly Button check=new(){Content="⟳ Check GitHub"},update=new(){Content="↓ Update from Git",IsEnabled=false},build=new(){Content="Generate collection package"},discover=new(){Content="Find Master Duel"};
+    private readonly Button check=new(){Content="Check GitHub"},update=new(){Content="⟳ Update from Git"},build=new(){Content="Generate collection package"},discover=new(){Content="Find Master Duel"};
     private bool busy;
     private string? lastPackage;
     private readonly Button generatePreview=new(){Content="Generate preview executable (EXE / Linux)",IsEnabled=false};
     public CreatorWindow()
     {
-        Title="VCVH Installer Builder v0.4.0"; Width=1140; Height=800; MinWidth=800; MinHeight=550;
+        Title="VCVH Installer Builder v0.4.1"; Width=1140; Height=800; MinWidth=800; MinHeight=550;
         var main=new DockPanel{Margin=new Thickness(18)};
         var header=new DockPanel{Margin=new Thickness(0,0,0,12)};
         var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
@@ -90,9 +90,17 @@ public sealed class CreatorWindow : Window
         check.Click+=async (_,_)=>await Work(async ()=>
         {
             checkout=GitUpdater.FindCheckout()??throw new InvalidOperationException("Local Git clone required.");
-            var state=await GitUpdater.CheckAsync(checkout);status.Text=state.Message;update.IsEnabled=state.UpdateAvailable;
+            var state=await GitUpdater.CheckAsync(checkout);status.Text=state.Message;
         });
-        update.Click+=async (_,_)=>await Work(async ()=>{if(checkout!=null)status.Text=await GitUpdater.UpdateAsync(checkout);});
+        update.Click+=async (_,_)=>await Work(async ()=>
+        {
+            checkout=GitUpdater.FindCheckout()??throw new InvalidOperationException("Local Git clone and .NET 8 SDK required.");
+            var draft=new CreatorDraft(Config(),lastPackage);
+            var progress=new Progress<string>(message=>status.Text=message);
+            var built=await CreatorUpdate.BuildLatestAsync(checkout,progress);
+            await CreatorUpdate.RelaunchAsync(built,checkout,draft,progress);
+            Close();
+        });
         discover.Click+=async (_,_)=>await Work(async ()=>
         {
             var profiles=await Task.Run(()=>GameDiscovery.Discover());
@@ -123,6 +131,46 @@ public sealed class CreatorWindow : Window
             status.Text="Preview builds:\n"+string.Join("\n",outputs);
         });
         Closed+=(_,_)=>coverBitmap?.Dispose();Refresh();
+        Opened+=(_,_)=>ResumeUpdate();
+        ToolTip.SetTip(update,"Fetch official source, run tests, build and restart. Your current draft is restored.");
+    }
+    private void ResumeUpdate()
+    {
+        string? path=Environment.GetEnvironmentVariable(CreatorUpdate.ResumeVariable);
+        string? ready=Environment.GetEnvironmentVariable(CreatorUpdate.ReadyVariable);
+        if(string.IsNullOrEmpty(path)||string.IsNullOrEmpty(ready))return;
+        Environment.SetEnvironmentVariable(CreatorUpdate.ResumeVariable,null);
+        Environment.SetEnvironmentVariable(CreatorUpdate.ReadyVariable,null);
+        try
+        {
+            var draft=System.Text.Json.JsonSerializer.Deserialize<CreatorDraft>(File.ReadAllText(path),PackageRules.Json)
+                ??throw new InvalidDataException("Missing update draft.");
+            var cfg=draft.Configuration;
+            name.Text=cfg.Name;version.Text=cfg.Version;variant.SelectedItem=cfg.Variant;region.SelectedItem=cfg.Region;readme.Text=cfg.ReadmeText;
+            foreach(var row in rows.Values)row.Path.Text="";
+            void SetRow(string id,string? source,string mode)
+            {
+                if(source==null)return;
+                rows[id].Path.Text=source;
+                rows[id].Mode.SelectedIndex=mode=="required"?0:mode=="optional-off"?2:1;
+            }
+            SetRow("cards",cfg.Overframes,cfg.CardsMode);
+            SetRow("animations",cfg.Animations,!cfg.AnimationsOptional?"required":cfg.InstallAnimationsByDefault?"optional-on":"optional-off");
+            foreach(var component in cfg.Cosmetics)SetRow(component.Id,component.Source,component.Mode);
+            cover=cfg.Cover;icon=cfg.Icon;
+            if(cover!=null)
+            {
+                coverBitmap=new Bitmap(cover);coverPreview.Source=coverBitmap;coverLabel.Text=Path.GetFileName(cover);
+            }
+            if(icon!=null)iconLabel.Text=Path.GetFileName(icon);
+            en.IsChecked=cfg.Languages.Contains("en");es.IsChecked=cfg.Languages.Contains("es");ja.IsChecked=cfg.Languages.Contains("ja");
+            win.IsChecked=cfg.Platforms.Contains("win-x64");linux.IsChecked=cfg.Platforms.Contains("linux-x64");
+            lastPackage=draft.LastPackage!=null&&File.Exists(draft.LastPackage)?draft.LastPackage:null;
+            Refresh();
+            status.Text="Update complete. Collection draft restored.";
+            File.WriteAllText(ready,"ready");
+        }
+        catch(Exception ex){status.Text="Draft recovery failed: "+ex.Message+" — "+path;}
     }
     private void Section(string text)=>editor.Children.Add(new TextBlock{Text=text,FontSize=17,FontWeight=FontWeight.Bold,Margin=new Thickness(0,10,0,0)});
     private static StackPanel Field(string label,Control field)
@@ -200,6 +248,6 @@ public sealed class CreatorWindow : Window
         if(busy)return;busy=true;editor.IsEnabled=check.IsEnabled=update.IsEnabled=build.IsEnabled=generatePreview.IsEnabled=false;
         status.Text="Working…";
         try{await action();}catch(Exception ex){status.Text=ex.Message;}
-        finally{busy=false;editor.IsEnabled=check.IsEnabled=true;Refresh();}
+        finally{busy=false;editor.IsEnabled=check.IsEnabled=update.IsEnabled=true;Refresh();}
     }
 }

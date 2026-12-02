@@ -57,7 +57,7 @@ public static class GitUpdater
         return "Source updated to " + target[..12] + ". Close the Builder and rebuild/relaunch it. No new code was executed.";
     }
 
-    private static async Task<string> ValidateCheckout(string checkout, CancellationToken cancellation)
+    internal static async Task<string> ValidateCheckout(string checkout, CancellationToken cancellation)
     {
         if (!Directory.Exists(Path.Combine(checkout,".git")) ||
             !File.Exists(Path.Combine(checkout,"src","VCVH.Core","VCVH.Core.csproj")))
@@ -85,7 +85,7 @@ public static class GitUpdater
         }
     }
 
-    private static async Task<string> Run(string checkout,CancellationToken cancellation, params string[] args)
+    internal static async Task<string> Run(string checkout,CancellationToken cancellation, params string[] args)
     {
         var start = new ProcessStartInfo("git")
         {
